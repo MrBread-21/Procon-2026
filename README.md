@@ -17,12 +17,15 @@ khớp mô phỏng 100%, mọi bài chạy đúng luật 25 s/ngày:
 |---|---|---|
 | Q1 | 314 / 395 | 1 / 12 |
 | Q2 | 320 / 528 | 1 / 14 |
-| Q3 | 320 / 478 | 3 / 12 (đầu bảng 488) |
-| Q4 | 320 / 400 | 3 / 12 (đầu bảng 409) |
+| Q3 | 320 / 491 | 1 / 12 |
+| Q4 | 320 / 408 | 2 / 12 (đầu bảng 409) |
 | Q5 | 320 / 449 | 3 / 12 (đầu bảng 455) |
 
 Trước khi có solver C++, planner Python chỉ đạt Q1 304, Q2 319/477, Q3 317/445, Q4 314/398, Q5 318/431
 (hạng 4–7): **mất D** trên mọi câu, thêm thời gian hay đổi tham số đều không cứu được.
+
+Q3 và Q4 lấy từ lượt chạy đúng như khi thi: client gọi `hexudon day` từng ngày, 25 s/ngày, 4 luồng,
+khung cặp ngày do "máy B" giả lập tính trong thời gian cho phép.
 
 **Bộ đo 38 map** (`experiments/mapbench`, 2 s/ngày): solver C++ ở 2 s/ngày đã ngang hoặc hơn kết quả
 tối ưu cả đêm của planner Python trên map Practice cũ. Chi tiết ở mục [Bộ đo](#bộ-đo-nhiều-loại-map).
