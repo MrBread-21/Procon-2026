@@ -1744,6 +1744,15 @@ int main(int argc, char** argv) {
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
+    if (mode == "prep") {
+        // hexudon prep problem.txt --kinds 0,0,1,0,0 --cache f [--auto 1] [--terr-ms 1500]: chỉ dựng cache phân vùng
+        // (gọi trong cửa sổ chọn xe, sau khi đã chọn đội hình), in "auto HARD|easy".
+        vector<int> kinds = parseKinds(arg(argc, argv, "--kinds", ""));
+        if ((int)kinds.size() != NA) { fprintf(stderr, "prep: need --kinds with %d values\n", NA); return 1; }
+        Common cm = setupCommon(kinds, opt, 0);
+        printf("prep %s reserve %d horizon %d\n", cm.NP ? "ok" : "no-patrol", (int)opt.reserve, opt.horizon);
+        return cm.NP ? 0 : 2;
+    }
     if (mode == "day") {
         // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [--warm f] [cờ beam]
         // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh, "stay p:c p:c ..."
