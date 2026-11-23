@@ -27,8 +27,13 @@ Trước khi có solver C++, planner Python chỉ đạt Q1 304, Q2 319/477, Q3 
 Q3, Q4, Q5 lấy từ lượt chạy đúng như khi thi: client gọi `hexudon day` từng ngày, 25 s/ngày, 4 luồng,
 khung cặp ngày do "máy B" giả lập tính trong thời gian cho phép.
 
-**Giải đấu giả lập** (`experiments/tournament_sim.py`, Mock Q03, 11 đội chung mặt đường, đội mình
-dùng `day` 20 s/4 luồng, bot dùng `tour` Python): hạng 1/11, 860 suất (92,5% trần), bot giỏi nhất 804.
+**Giải đấu giả lập** (`experiments/tournament_sim.py`, 36 đội chung mặt đường, ngưỡng quy đổi như 46 đội,
+đường đông 30–56 ô/tắc 16–25 ô mỗi ngày; đội mình dùng `day` 20 s/4 luồng, 35 bot dùng `tour` Python):
+
+| Map | Đội mình | Bot giỏi nhất | Planner Python cũ (giải 50 đội trước đây) |
+|---|---|---|---|
+| Mock Q03 | **752 (80,9%)**, hạng 1/36 | 690 | 685 (73,7%) |
+| Mock Q01 | **674 (86,7%)**, hạng 1/36 | 636 | 622 (80,1%) |
 
 **Bộ đo 38 map** (`experiments/mapbench`, 2 s/ngày): solver C++ ở 2 s/ngày đã ngang hoặc hơn kết quả
 tối ưu cả đêm của planner Python trên map Practice cũ. Chi tiết ở mục [Bộ đo](#bộ-đo-nhiều-loại-map).
