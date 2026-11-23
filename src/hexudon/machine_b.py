@@ -4,10 +4,9 @@ python -X utf8 -m hexudon.machine_b <game_id> --dest "\\\\MAY-A\\hexudon\\result
 
 1. Đọc config, đợi máy A chọn xe (đọc đội hình của đội mình từ /api/game/state).
 2. `hexudon pairs` cho biết cặp ngày ngắn (a, b) và hạn chót (đầu ngày `deadline`).
-3. Chạy pair_study với toàn bộ nhân tới sát hạn chót (trừ --margin giây), ghi file tạm.
-4. Chép sang --dest/pair.txt (ghi .tmp rồi đổi tên); solver trên máy A nạp ở đầu ngày kế tiếp
-   (cờ --pair-wait mà cpp_bridge luôn truyền). Khung "KHÔNG khả thi" thì không gửi.
-Chỉ gửi cặp có hạn chót sớm nhất (solver nhận một khung).
+3. Lần lượt từng cặp theo hạn chót: pair_study với toàn bộ nhân tới sát hạn chót (trừ --margin giây).
+4. Chép sang --dest/pair_<a>_<b>.txt (ghi .tmp rồi đổi tên); client máy A truyền mọi file khung đã có
+   qua --pair-wait ở mỗi lần gọi `day`. Khung "KHÔNG khả thi" hoặc cặp không còn 60 s thì bỏ.
 """
 
 import argparse
@@ -18,7 +17,7 @@ import subprocess
 import sys
 import time
 
-from .cpp_bridge import ROOT, short_pairs, write_problem
+from .cpp_bridge import ROOT, pair_name, short_pairs, write_problem
 from .live_api import LiveAPI
 
 
@@ -71,37 +70,35 @@ def main():
     if not pairs:
         print("Không có cặp ngày ngắn cần khung; máy B rảnh.", flush=True)
         return
-    # Cặp có hạn chót sớm nhất mà vẫn còn đủ thời gian (≥ 60 s) cho pair_study; cặp hạn quá sớm thì bỏ.
-    state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
-    usable = [p for p in sorted(pairs, key=lambda p: p[2])
-              if seconds_until_day(state, config, p[2]) - args.margin >= 60]
-    if not usable:
-        print(f"Các cặp {pairs} đều quá hạn cho pair_study; máy B rảnh.", flush=True)
-        return
-    a, b, deadline, patrols = usable[0]
-    budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
-    print(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}, chạy pair_study {budget:.0f} s "
-          f"với {args.threads} luồng.", flush=True)
-    if budget < 20:
-        print("Không đủ thời gian cho pair_study; bỏ qua (máy A dùng đặt trước đường tuần tự).", flush=True)
-        return
-    out = work / "pair.txt"
-    if out.exists():
-        out.unlink()
-    env = dict(os.environ, THREADS=str(args.threads))
-    proc = subprocess.run([str(Path(args.pair_bin).resolve()), str(work / "problem.txt"), str(patrols), str(a), str(b),
-                           str(int(budget)), "1", str(out)], capture_output=True, text=True, env=env,
-                          timeout=budget + 30)
-    print(proc.stdout[-400:], flush=True)
-    if not out.exists() or "KHÔNG" in proc.stdout:
-        print("Khung không khả thi hoặc lỗi; không gửi.", flush=True)
-        return
+    # Lần lượt từng cặp theo hạn chót; mỗi cặp dùng thời gian tới sát hạn của nó (tính lại sau cặp trước).
+    # Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó).
     dest = Path(args.dest)
     dest.mkdir(parents=True, exist_ok=True)
-    tmp = dest / "pair.txt.tmp"
-    shutil.copyfile(out, tmp)
-    os.replace(tmp, dest / "pair.txt")
-    print(f"Đã gửi khung sang {dest / 'pair.txt'}.", flush=True)
+    env = dict(os.environ, THREADS=str(args.threads))
+    for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
+        state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
+        budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
+        if budget < 60:
+            print(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; bỏ qua.",
+                  flush=True)
+            continue
+        print(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}: pair_study {budget:.0f} s, "
+              f"{args.threads} luồng.", flush=True)
+        name = pair_name(a, b)
+        out = work / name
+        if out.exists():
+            out.unlink()
+        proc = subprocess.run([str(Path(args.pair_bin).resolve()), str(work / "problem.txt"), str(patrols), str(a),
+                               str(b), str(int(budget)), "1", str(out)], capture_output=True, text=True, env=env,
+                              timeout=budget + 30)
+        print(proc.stdout[-300:], flush=True)
+        if not out.exists() or "KHÔNG" in proc.stdout:
+            print(f"Cặp ngày {a + 1}-{b + 1}: khung không khả thi hoặc lỗi; không gửi.", flush=True)
+            continue
+        tmp = dest / (name + ".tmp")
+        shutil.copyfile(out, tmp)
+        os.replace(tmp, dest / name)
+        print(f"Đã gửi khung sang {dest / name}.", flush=True)
 
 
 if __name__ == "__main__":

@@ -93,7 +93,7 @@ python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 
 ```
 
 Thư mục làm việc của solver: `results\live\<id trận>_<id đội>\cpp\` (đề, trạng thái từng ngày, log,
-cache, `pair.txt`). Ngắt giữa chừng thì chạy lại đúng lệnh: client tiếp tục từ checkpoint.
+cache, các file khung `pair_<a>_<b>.txt`). Ngắt giữa chừng thì chạy lại đúng lệnh: client tiếp tục từ checkpoint.
 
 **Máy B** (chỉ đọc, không nộp):
 
@@ -103,7 +103,7 @@ python -X utf8 -m hexudon.machine_b ID_TRAN --threads 8 --dest "\\MAY-A\live\<id
 ```
 
 Máy B đợi A chọn xe, hỏi solver cặp ngày ngắn cần khung, chạy `pair_study` tới sát hạn chót (mặc định
-chừa 12 s), rồi ghi `pair.txt` vào thư mục của A. Không có cặp ngày ngắn thì B dừng sớm.
+chừa 12 s) cho từng cặp theo hạn chót, rồi ghi `pair_<a>_<b>.txt` vào thư mục của A. Không có cặp ngày ngắn thì B dừng sớm.
 
 Quy tắc an toàn: không reset trận chính thức; không chạy hai client nộp bài cho cùng đội/trận;
 không đọc/in token.

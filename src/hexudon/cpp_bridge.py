@@ -26,7 +26,17 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
 DEFAULT_FLAGS = ("--auto", "1", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
 SKIP = ("kinds", "score", "day", "best", "stay")
-PAIR_FILE = "pair.txt"
+
+
+def pair_name(a, b):
+    """Tên file khung cho cặp ngày (a, b) đánh số từ 0."""
+    return f"pair_{a}_{b}.txt"
+
+
+def pair_files(folder):
+    """Các file khung đã có trong thư mục (máy B ghi .tmp rồi đổi tên nên không đọc phải file dở)."""
+    folder = Path(folder)
+    return sorted(folder.glob("pair_*_*.txt")) + ([folder / "pair.txt"] if (folder / "pair.txt").exists() else [])
 
 
 def binary_for(config, binary=None):
@@ -167,9 +177,12 @@ class CppSession:
         flags = list(DEFAULT_FLAGS if flags is None or not len(flags) else flags)
         cmd = [str(binary_for(config, binary)), "day", str(problem), str(self.state_path), str(self.out_path),
                "--budget-ms", str(int(budget * 1000)), "--threads", str(threads),
-               "--cache", str(self.folder / "cache.bin"), "--warm", str(self.folder / "warm.txt"),
-               # Khung cặp ngày ngắn do máy B ghi vào đây (đổi tên từ .tmp); chưa có thì solver bỏ qua.
-               "--pair-wait", str(self.folder / PAIR_FILE), *flags]
+               "--cache", str(self.folder / "cache.bin"), "--warm", str(self.folder / "warm.txt"), *flags]
+        # Khung cặp ngày ngắn do máy B ghi vào thư mục này (pair_<a>_<b>.txt, đổi tên từ .tmp): truyền
+        # mọi file đã có; solver bỏ khung hỏng hoặc chồng ngày.
+        frames = pair_files(self.folder)
+        if frames:
+            cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
         self.log = open(self.folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8")
         self.process = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT)
         self.actions, self.done = None, False
