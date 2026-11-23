@@ -1260,6 +1260,10 @@ static void saveCache(const string& path, int NP, const vector<vector<int>>& ter
     remove(path.c_str());
     rename(tmp.c_str(), path.c_str());
 }
+static bool isShort(int d, const RunOpt& opt) {
+    double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+    return daySteps[d] < opt.w.shortFrac * mean;
+}
 static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0) {
     Common cm;
     for (int i = 0; i < NA; i++) (kinds[i] == 0 ? cm.pIds : cm.rIds).push_back(i);
@@ -1768,6 +1772,11 @@ int main(int argc, char** argv) {
         for (auto [p, s] : din.traffic) if (p >= 0 && p < NC && cellT[p] == ROAD) st[p] = (uint8_t)max(0, min(2, s));
         if (d == 0) st.assign(NC, 0);
         estimateOthers(d, st, s1, s2);
+        {   // chưa có cache phân vùng: giới hạn thời gian chia vùng để còn thời gian lập kế hoạch
+            int nShort = 0; for (int k = max(1, d); k < D; k++) nShort += isShort(k, opt);
+            int np = 0; for (int k : din.kinds) np += k == 0;
+            if (!loadCache(opt.cacheFile, np).ok) opt.terrMs = min(opt.terrMs, budgetMs * 0.2 / (1 + nShort));
+        }
         Common cm = setupCommon(din.kinds, opt, d);
         if (cm.NP == 0) { fprintf(stderr, "no patrol\n"); return 2; }
         MState root;
