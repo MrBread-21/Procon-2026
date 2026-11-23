@@ -118,14 +118,15 @@ def simulate_beam(config, kinds, seconds, look, seed, width, weights=None):
     return {"score": list(state.score()), "kinds": kinds, "seed": seed, "days": days}
 
 
-def search(config, runs, seconds, cores, look=0.0):
+def search(config, runs, seconds, cores, look=0.0, beam=1):
     """Chia đều số lượt cho mọi đội hình một xe tiếp tế, chạy song song, trả lượt tốt nhất."""
     count = len(config["agents"])
     layouts = [[int(i == s) for i in range(count)] for s in range(count)] if count > 1 else [[0]]
     jobs = [(layouts[i % len(layouts)], i // len(layouts)) for i in range(max(runs, len(layouts)))]
     best, results = None, []
     with ProcessPoolExecutor(max(1, cores)) as pool:
-        futures = [pool.submit(simulate_rollout, config, kinds, seconds, look, seed) if look > 0 else
+        futures = [pool.submit(simulate_beam, config, kinds, seconds, look, seed, beam) if beam > 1 else
+                   pool.submit(simulate_rollout, config, kinds, seconds, look, seed) if look > 0 else
                    pool.submit(simulate_match, config, kinds, seconds, seed) for kinds, seed in jobs]
         for future in as_completed(futures):
             result = future.result()
@@ -196,6 +197,9 @@ def main():
                         help="Giây lập kế hoạch một phương án ngày (mỗi ngày thử 6 mức phạt đường)")
     parser.add_argument("--look", type=float, default=3.0,
                         help="Giây lập kế hoạch thử ngày hôm sau để chọn phương án; 0 = một phương án mỗi ngày như cũ")
+    parser.add_argument("--beam", type=int, default=1,
+                        help="Số trạng thái giữ mỗi ngày (beam); 1 = chọn theo điểm hai ngày như cũ. 3 hơn khoảng "
+                             "12 suất ở Q01/Q03, tốn gấp 3 lần thời gian")
     parser.add_argument("--cores", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     parser.add_argument("--dry-run", action="store_true", help="Chỉ mô phỏng và so sánh, không reset/nộp")
     parser.add_argument("--force", action="store_true", help="Cho phép reset cả câu đang chơi dở")
@@ -225,7 +229,7 @@ def main():
         config = api.request("GET", "/api/game/config", game_id=game_id, timeout=10)
         board = Board.from_dict(config)
         started = time.time()
-        best, results = search(config, args.runs, args.seconds, args.cores, args.look)
+        best, results = search(config, args.runs, args.seconds, args.cores, args.look, args.beam)
         if best is None:
             log(f"{name}: không có lượt mô phỏng hợp lệ.")
             continue
