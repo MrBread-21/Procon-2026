@@ -1,0 +1,12 @@
+#!/bin/bash
+# Build solver C++ (Windows MinGW/winlibs hoặc Linux/macOS).
+#   bash cpp/build.sh            -> tối ưu cho CPU máy đang build (-march=native)
+#   ARCH=x86-64-v3 bash cpp/build.sh   -> chạy được trên mọi máy hỗ trợ AVX2 (dùng khi chép sang máy khác)
+# Bắt buộc -static trên Windows: không thì chương trình nạp libstdc++ của Git (msvcrt) và hỏng heap ngẫu nhiên.
+set -e
+cd "$(dirname "$0")"
+ARCH="${ARCH:-native}"
+FLAGS="-std=c++17 -O3 -march=$ARCH -pthread -static"
+g++ $FLAGS -o hexudon.exe hexudon.cpp
+g++ $FLAGS -o pair_study.exe pair_study.cpp
+echo "built hexudon.exe pair_study.exe (-march=$ARCH)"

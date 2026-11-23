@@ -558,7 +558,7 @@ struct Search {
             uint64_t bm = brandsOf(uni);
             // 1) ước lượng nhanh bằng tra bảng cho mọi (spot, xe, vị trí); 2) mô phỏng đầy đủ vài ứng viên tốt nhất
             struct Cand { double sc; int p, i, s; };
-            static thread_local vector<Cand> cands;
+            static thread_local vector<Cand>* candsP = nullptr; if (!candsP) candsP = new vector<Cand>(); auto& cands = *candsP;  // MinGW: thread_local có destructor làm hỏng heap
             cands.clear();
             for (int p = 0; p < C.NP; p++) {
                 auto& R = plan[h].R[p];
