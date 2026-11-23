@@ -10,3 +10,6 @@ FLAGS="-std=c++17 -O3 -march=$ARCH -pthread -static"
 g++ $FLAGS -o hexudon.exe hexudon.cpp
 g++ $FLAGS -o pair_study.exe pair_study.cpp
 echo "built hexudon.exe pair_study.exe (-march=$ARCH)"
+# bản cho bản đồ lớn (tối đa 256 spot/loại)
+g++ $FLAGS -DNW=4 -o hexudon_big.exe hexudon.cpp
+echo "built hexudon_big.exe (NW=4)"

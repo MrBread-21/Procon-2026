@@ -38,12 +38,40 @@
 #include <vector>
 using namespace std;
 
+// ============================================================ bitset cỡ cố định (spot/loại)
+// NW từ 64 bit: NW=1 -> tối đa 64 spot/loại (nhanh nhất), NW=4 -> 256. Biên dịch -DNW=4 cho bản đồ lớn.
+#ifndef NW
+#define NW 1
+#endif
+static const int MAXS = 64 * NW;
+struct Mask {
+    uint64_t w[NW];
+    Mask() { for (int k = 0; k < NW; k++) w[k] = 0; }
+    static Mask bit(int i) { Mask m; m.w[i >> 6] = 1ULL << (i & 63); return m; }
+    bool test(int i) const { return w[i >> 6] >> (i & 63) & 1; }
+    void set(int i) { w[i >> 6] |= 1ULL << (i & 63); }
+    Mask& operator|=(const Mask& o) { for (int k = 0; k < NW; k++) w[k] |= o.w[k]; return *this; }
+    Mask operator|(const Mask& o) const { Mask r; for (int k = 0; k < NW; k++) r.w[k] = w[k] | o.w[k]; return r; }
+    Mask operator&(const Mask& o) const { Mask r; for (int k = 0; k < NW; k++) r.w[k] = w[k] & o.w[k]; return r; }
+    Mask operator~() const { Mask r; for (int k = 0; k < NW; k++) r.w[k] = ~w[k]; return r; }
+    bool operator==(const Mask& o) const { for (int k = 0; k < NW; k++) if (w[k] != o.w[k]) return false; return true; }
+    bool any() const { for (int k = 0; k < NW; k++) if (w[k]) return true; return false; }
+    int count() const { int c = 0; for (int k = 0; k < NW; k++) c += __builtin_popcountll(w[k]); return c; }
+    template <class F> void each(F f) const {
+        for (int k = 0; k < NW; k++) { uint64_t v = w[k]; while (v) { f(k * 64 + __builtin_ctzll(v)); v &= v - 1; } }
+    }
+    uint64_t hash() const { uint64_t h = 1469598103934665603ULL; for (int k = 0; k < NW; k++) h = (h ^ w[k]) * 1099511628211ULL; return h; }
+};
+static const int MAXROUTE = 120;  // số điểm tối đa trong lộ trình một xe tuần tra
+
 // ============================================================ problem
 static int H, W, NC, NS, NA, FUEL, D, PLAYERS, BUSY, JAM, NBR;
 static vector<int> cellT, spotPos, spotBrand, spotStock, spotAt, agentStart, daySteps, daySecs;
+static vector<int> brandIds;  // id loại gốc theo chỉ số nội bộ
 static int SEL_LIMIT = 30;
 static vector<array<int, 6>> nbr;
-static vector<uint64_t> spotBrandBit;
+static vector<Mask> spotBrandBit;
+static vector<int> OTHER;  // ước lượng số lượt đứng trên ô đường mỗi ngày của các đội khác (rỗng = 0)
 static const int DY[6] = {-1, -1, 0, 1, 1, 0};
 static const int DXE[6] = {0, 1, 1, 1, 0, -1};
 static const int DXO[6] = {-1, 0, 1, 0, -1, -1};
@@ -72,8 +100,9 @@ static void readProblem(const char* path) {
     sort(brands.begin(), brands.end());
     brands.erase(unique(brands.begin(), brands.end()), brands.end());
     NBR = brands.size();
+    brandIds = brands;
     for (int i = 0; i < NS; i++) spotBrand[i] = lower_bound(brands.begin(), brands.end(), spotBrand[i]) - brands.begin();
-    if (NS > 64 || NBR > 64) { fprintf(stderr, "NS/NBR > 64 not supported\n"); exit(1); }
+    if (NS > MAXS || NBR > MAXS) { fprintf(stderr, "NS/NBR > %d: cần bản build -DNW=%d\n", MAXS, (max(NS, NBR) + 63) / 64); exit(5); }
     in >> NA;
     agentStart.resize(NA);
     for (int i = 0; i < NA; i++) in >> agentStart[i];
@@ -86,7 +115,7 @@ static void readProblem(const char* path) {
     spotAt.assign(NC, -1);
     for (int i = 0; i < NS; i++) spotAt[spotPos[i]] = i;
     spotBrandBit.resize(NS);
-    for (int i = 0; i < NS; i++) spotBrandBit[i] = 1ULL << spotBrand[i];
+    for (int i = 0; i < NS; i++) spotBrandBit[i] = Mask::bit(spotBrand[i]);
     nbr.resize(NC);
     for (int p = 0; p < NC; p++) {
         int y = p / W, x = p % W;
@@ -98,9 +127,9 @@ static void readProblem(const char* path) {
         }
     }
 }
-static inline uint64_t brandsOf(uint64_t spots) {
-    uint64_t b = 0;
-    while (spots) { int s = __builtin_ctzll(spots); spots &= spots - 1; b |= spotBrandBit[s]; }
+static inline Mask brandsOf(const Mask& spots) {
+    Mask b;
+    spots.each([&](int s) { b |= spotBrandBit[s]; });
     return b;
 }
 
@@ -109,7 +138,7 @@ struct AState { int kind, pos, fuel; };
 struct SimOut {
     bool ok = false; string err;
     vector<AState> end; vector<int> stay;
-    uint64_t brandMask = 0; int servings = 0;
+    Mask brandMask; int servings = 0;
 };
 static SimOut simDay(const vector<AState>& start, const vector<vector<int>>& plan, const vector<uint8_t>& st, int S) {
     SimOut o;
@@ -133,7 +162,7 @@ static SimOut simDay(const vector<AState>& start, const vector<vector<int>>& pla
     vector<AState> a = start;
     vector<int> ptr(n, 0), doneAt(n, -1), target(n, -1), fc(n, 0);
     vector<int> stock = spotStock;
-    vector<uint64_t> got(n, 0);
+    vector<Mask> got(n);
     o.stay.assign(NC, 0);
     auto startAction = [&](int i, int t) {
         if (ptr[i] >= (int)plan[i].size()) { doneAt[i] = -1; target[i] = -1; return; }
@@ -151,8 +180,8 @@ static SimOut simDay(const vector<AState>& start, const vector<vector<int>>& pla
         for (int i = 0; i < n; i++) if (doneAt[i] == t && target[i] >= 0) a[i].pos = target[i];
         for (int i = 0; i < n; i++) {
             int s = spotAt[a[i].pos];
-            if (a[i].kind == 0 && s >= 0 && !(got[i] >> s & 1) && stock[s] > 0) {
-                got[i] |= 1ULL << s; stock[s]--; o.servings++; o.brandMask |= spotBrandBit[s];
+            if (a[i].kind == 0 && s >= 0 && !got[i].test(s) && stock[s] > 0) {
+                got[i].set(s); stock[s]--; o.servings++; o.brandMask |= spotBrandBit[s];
             }
         }
         for (int i = 0; i < n; i++)
@@ -167,9 +196,10 @@ static SimOut simDay(const vector<AState>& start, const vector<vector<int>>& pla
 }
 static vector<uint8_t> statusFrom(const vector<int>* s1, const vector<int>* s2) {
     vector<uint8_t> st(NC, 0);
+    bool oth = !OTHER.empty();
     for (int p = 0; p < NC; p++) {
         if (cellT[p] != ROAD) continue;
-        int v = (s1 ? (*s1)[p] : 0) + (s2 ? (*s2)[p] : 0);
+        int v = (s1 ? (*s1)[p] + (oth ? OTHER[p] : 0) : 0) + (s2 ? (*s2)[p] + (oth ? OTHER[p] : 0) : 0);
         st[p] = v < BUSY * PLAYERS ? 0 : v < JAM * PLAYERS ? 1 : 2;
     }
     return st;
@@ -204,19 +234,19 @@ static int K;
 struct Tables {
     vector<uint8_t> st;
     vector<uint16_t> T[2], Fu[2];
-    vector<uint64_t> M[2];
+    vector<Mask> M[2];
     vector<uint16_t> RS[2];  // số bước nằm trên ô đường dọc đường đi (tạo traffic)
     vector<SrcTab> src[2];
     inline int rs(int m, int a, int b) const { return RS[m][a * K + b]; }
     inline int t(int m, int a, int b) const { return T[m][a * K + b]; }
     inline int f(int m, int a, int b) const { return Fu[m][a * K + b]; }
-    inline uint64_t mk(int m, int a, int b) const { return M[m][a * K + b]; }
+    inline const Mask& mk(int m, int a, int b) const { return M[m][a * K + b]; }
 };
 static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, const vector<uint8_t>* ban = nullptr, int pen = 0) {
     if (ban && ban->empty()) ban = nullptr;
     tb.st = st;
     for (int m = 0; m < 2; m++) {
-        tb.T[m].assign(K * K, 65535); tb.Fu[m].assign(K * K, 65535); tb.M[m].assign(K * K, 0); tb.RS[m].assign(K * K, 0);
+        tb.T[m].assign(K * K, 65535); tb.Fu[m].assign(K * K, 65535); tb.M[m].assign(K * K, Mask()); tb.RS[m].assign(K * K, 0);
         tb.src[m].assign(K, SrcTab());
     }
     atomic<int> next(0);
@@ -231,9 +261,9 @@ static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, cons
                 int c = nodeCell[j];
                 tb.T[m][i * K + j] = s.t[c];
                 tb.Fu[m][i * K + j] = s.f[c];
-                uint64_t mk = 0; int rsum = 0;
+                Mask mk; int rsum = 0;
                 for (int x = c; x != nodeCell[i] && x >= 0; x = s.pred[x]) {
-                    if (spotAt[x] >= 0) mk |= 1ULL << spotAt[x];
+                    if (spotAt[x] >= 0) mk.set(spotAt[x]);
                     if (x != c && cellT[x] == ROAD) rsum += stepCost(x, st);
                 }
                 tb.M[m][i * K + j] = mk;
@@ -306,7 +336,7 @@ struct RefInfo {
     int road[MAXR];
 };
 struct Seg { int from, to, metric, wait; };  // wait: số bước chờ tại 'to' sau khi tới (điểm hẹn)
-struct RouteRes { int endNode, endT, endF, reached, dead, road; uint64_t vis; };
+struct RouteRes { int endNode, endT, endF, reached, dead, road; Mask vis; };
 
 static void computeRef(const DayPlan& P, const DayStart& s, const Tables& tb, int S, RefInfo& ri) {
     ri.nr = P.Q.size();
@@ -331,8 +361,8 @@ static void computeRef(const DayPlan& P, const DayStart& s, const Tables& tb, in
 
 static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, const Tables& tb, const RefInfo& ri,
                           int endReserve, vector<Seg>* segs) {
-    const int n = min<int>(R.size(), 90);
-    int rep[96], leg[96], need[96];
+    const int n = min<int>(R.size(), MAXROUTE + 4);
+    int rep[MAXROUTE + 8], leg[MAXROUTE + 8], need[MAXROUTE + 8];
     int prev = start;
     for (int i = 0; i < n; i++) {
         int v = R[i];
@@ -349,7 +379,7 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
 
     RouteRes o;
     int cur = start, t = 0, f = fuel;
-    o.vis = spotAt[nodeCell[start]] >= 0 ? (1ULL << spotAt[nodeCell[start]]) : 0;
+    o.vis = spotAt[nodeCell[start]] >= 0 ? Mask::bit(spotAt[nodeCell[start]]) : Mask();
     o.reached = 0; o.dead = 0; o.road = 0;
     for (int i = 0; i < n; i++) {
         int v = R[i];
@@ -407,7 +437,7 @@ struct Ctx {
     vector<int> reserveNum, reserveDen; // ngân sách xăng khi không có xe tiếp tế
     bool endIsMatchEnd;           // ngày cuối horizon = ngày cuối trận
     int nextS = 0;                // số bước của ngày ngay sau horizon
-    uint64_t matchBrands;         // loại đã có trong trận trước hôm nay
+    Mask matchBrands;             // loại đã có trong trận trước hôm nay
     int NP, NR;
     vector<int> hubs;             // node có thể làm điểm hẹn
     vector<double> roadW;         // phạt mỗi bước nằm trên đường, theo ngày
@@ -415,9 +445,9 @@ struct Ctx {
     vector<vector<int>> nearSpots;// spot gần nhau
     Weights w;
 };
-struct DayVal { double val; int brands, serv, dead; uint64_t smask; DayStart end; int sumT; };
+struct DayVal { double val; int brands, serv, dead; Mask smask; DayStart end; int sumT; };
 
-static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, uint64_t prevBrands,
+static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, const Mask& prevBrands,
                       vector<vector<Seg>>* segs = nullptr, RefInfo* riOut = nullptr) {
     const Tables& tb = *C.tb[h];
     int S = C.S[h];
@@ -426,8 +456,8 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
     if (riOut) *riOut = ri;
     DayVal dv;
     dv.end = s;
-    uint64_t uni = 0;
-    int cnt[64] = {0};
+    Mask uni;
+    int cnt[MAXS] = {0};
     dv.dead = 0; dv.sumT = 0;
     int roadSum = 0;
     for (int p = 0; p < C.NP; p++) {
@@ -435,8 +465,7 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
         if (C.NR == 0 && C.reserveDen[h] > 0) reserve = s.pFuel[p] - (int)((long long)s.pFuel[p] * C.reserveNum[h] / C.reserveDen[h]);
         RouteRes rr = evalRoute(P.R[p], s.pNode[p], s.pFuel[p], S, tb, ri, reserve, segs ? &(*segs)[p] : nullptr);
         uni |= rr.vis;
-        uint64_t v = rr.vis;
-        while (v) { int b = __builtin_ctzll(v); v &= v - 1; cnt[b]++; }
+        rr.vis.each([&](int b) { cnt[b]++; });
         dv.end.pNode[p] = rr.endNode; dv.end.pFuel[p] = rr.endF;
         dv.dead += rr.dead; dv.sumT += rr.endT; roadSum += rr.road;
     }
@@ -445,32 +474,32 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
     if (h < (int)C.fuelW.size() && C.fuelW[h] > 0) for (int p = 0; p < C.NP; p++) fuelBonus += C.fuelW[h] * dv.end.pFuel[p];
     int serv = 0;
     for (int b = 0; b < NS; b++) serv += min(cnt[b], spotStock[b]);
-    uint64_t bm = brandsOf(uni);
-    dv.brands = __builtin_popcountll(bm);
+    Mask bm = brandsOf(uni);
+    dv.brands = bm.count();
     dv.serv = serv;
     dv.smask = bm;
-    int nb = __builtin_popcountll(bm & ~prevBrands);
+    int nb = (bm & ~prevBrands).count();
     dv.val = C.w.brand * dv.brands + C.w.newBrand * nb + C.w.serv * serv - C.w.dead * dv.dead - C.w.time * dv.sumT - C.roadW[h] * roadSum + fuelBonus;
     return dv;
 }
 // ước lượng số loại phủ được ngày kế tiếp: chèn rẻ nhất (theo thời gian) từ vị trí cuối ngày
 static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int S) {
     int NP = C.NP;
-    static thread_local int route[MAXR][48];
+    static thread_local int route[MAXR][MAXROUTE + 8];
     int len[MAXR], tcur[MAXR];
-    uint64_t covered = 0;
+    Mask covered;
     for (int p = 0; p < NP; p++) {
         route[p][0] = e.pNode[p]; len[p] = 1; tcur[p] = 0;
         int sp = spotAt[nodeCell[e.pNode[p]]];
-        if (sp >= 0) covered |= 1ULL << sp;
+        if (sp >= 0) covered.set(sp);
     }
-    uint64_t coveredB = brandsOf(covered);
+    Mask coveredB = brandsOf(covered);
     for (;;) {
         int best = 1 << 29, bs = -1, bp = -1, bi = -1;
         for (int s = 0; s < NS; s++) {
-            if (coveredB & spotBrandBit[s]) continue;
+            if (coveredB.test(spotBrand[s])) continue;
             for (int p = 0; p < NP; p++) {
-                if (len[p] >= 47) continue;
+                if (len[p] >= MAXROUTE) continue;
                 for (int i = 1; i <= len[p]; i++) {
                     int a = route[p][i - 1];
                     int dlt = tb.t(0, a, s);
@@ -484,7 +513,7 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
         route[bp][bi] = bs; len[bp]++; tcur[bp] += best;
         coveredB |= spotBrandBit[bs];
     }
-    return __builtin_popcountll(coveredB);
+    return coveredB.count();
 }
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -529,7 +558,7 @@ struct Search {
         for (int h = 0; h < h0; h++) v += (h ? C.w.look : 1.0) * cache[h].val;
         for (int h = h0; h < C.Hh; h++) {
             const DayStart& st = h ? cache[h - 1].end : s0;
-            uint64_t prevB = C.matchBrands;
+            Mask prevB = C.matchBrands;
             for (int k = 0; k < h; k++) prevB |= cache[k].smask;
             cache[h] = evalDay(C, h, plan[h], st, prevB);
             v += (h ? C.w.look : 1.0) * cache[h].val;
@@ -547,29 +576,28 @@ struct Search {
             RefInfo ri;
             computeRef(plan[h], st, tb, C.S[h], ri);
             vector<RouteRes> base(C.NP);
-            uint64_t uni = 0;
-            int cnt[64] = {0};
+            Mask uni;
+            int cnt[MAXS] = {0};
             for (int p = 0; p < C.NP; p++) {
                 base[p] = evalRoute(plan[h].R[p], st.pNode[p], st.pFuel[p], C.S[h], tb, ri, 0, nullptr);
                 uni |= base[p].vis;
-                uint64_t v = base[p].vis;
-                while (v) { int b = __builtin_ctzll(v); v &= v - 1; cnt[b]++; }
+                base[p].vis.each([&](int b) { cnt[b]++; });
             }
-            uint64_t bm = brandsOf(uni);
+            Mask bm = brandsOf(uni);
             // 1) ước lượng nhanh bằng tra bảng cho mọi (spot, xe, vị trí); 2) mô phỏng đầy đủ vài ứng viên tốt nhất
             struct Cand { double sc; int p, i, s; };
             static thread_local vector<Cand>* candsP = nullptr; if (!candsP) candsP = new vector<Cand>(); auto& cands = *candsP;  // MinGW: thread_local có destructor làm hỏng heap
             cands.clear();
             for (int p = 0; p < C.NP; p++) {
                 auto& R = plan[h].R[p];
-                if (R.size() >= 60) continue;
+                if (R.size() >= MAXROUTE) continue;
                 int n = R.size();
-                int cell[64];  // node đại diện của từng phần tử
+                int cell[MAXROUTE + 4];  // node đại diện của từng phần tử
                 for (int i = 0; i < n; i++) cell[i] = R[i] >= 0 ? R[i] : (ri.cnt[-R[i] - 1] ? ri.node[-R[i] - 1][0] : st.pNode[p]);
                 int slack = C.S[h] - base[p].endT;
                 for (int sp = 0; sp < NS; sp++) {
-                    if (base[p].vis >> sp & 1) continue;
-                    bool newBrand = !(bm & spotBrandBit[sp]);
+                    if (base[p].vis.test(sp)) continue;
+                    bool newBrand = !bm.test(spotBrand[sp]);
                     if (cnt[sp] >= spotStock[sp] && !newBrand) continue;
                     for (int i = 0; i <= n; i++) {
                         int a2 = i ? cell[i - 1] : st.pNode[p];
@@ -593,11 +621,11 @@ struct Search {
                     R.insert(R.begin() + i, (int16_t)sp);
                     RouteRes rr = evalRoute(R, st.pNode[p], st.pFuel[p], C.S[h], tb, ri, 0, nullptr);
                     R.erase(R.begin() + i);
-                    if (!(rr.vis >> sp & 1) || rr.dead > base[p].dead) continue;
-                    if (base[p].vis & ~rr.vis) continue;
-                    uint64_t gained = rr.vis & ~base[p].vis;
-                    int gainB = __builtin_popcountll(brandsOf(gained) & ~bm);
-                    int gainS = __builtin_popcountll(gained);
+                    if (!rr.vis.test(sp) || rr.dead > base[p].dead) continue;
+                    if ((base[p].vis & ~rr.vis).any()) continue;
+                    Mask gained = rr.vis & ~base[p].vis;
+                    int gainB = (brandsOf(gained) & ~bm).count();
+                    int gainS = gained.count();
                     int dt = rr.endT - base[p].endT;
                     int df = base[p].endF - rr.endF;
                     double sc = gainB * 1000.0 + gainS * 10.0 - dt - 0.15 * df + noise * urand() * 6;
@@ -665,7 +693,7 @@ struct Search {
         auto randRoute = [&]() { return rnd(NP); };
         if (mv < 16) {  // chèn spot
             int p = randRoute(); auto& R = P.R[p];
-            if (R.size() >= 60) return false;
+            if (R.size() >= MAXROUTE) return false;
             int s;
             if (!R.empty() && rnd(2)) { int v = R[rnd(R.size())]; s = v >= 0 && v < NS ? C.nearSpots[v][rnd(min<int>(6, C.nearSpots[v].size()))] : rnd(NS); }
             else s = rnd(NS);
@@ -881,7 +909,7 @@ struct MatchResult {
     bool ok = true; string err;
     int distinct = 0, D = 0, Q = 0;
     vector<int> dayB, dayS;
-    vector<uint64_t> dayMask;
+    vector<Mask> dayMask;
     vector<vector<vector<int>>> cmds;  // [day][agent]
     vector<int> kinds;
     bool better(const MatchResult& o) const {
@@ -898,8 +926,9 @@ struct MState {
     vector<int> stay1, stay2;
     vector<DayPlan> carry;
     DayPlan lastPlan; DayStart lastStart; bool hasLast = false;
-    uint64_t matchB = 0;
+    Mask matchB;
     int Dsum = 0, Qsum = 0;
+    vector<uint8_t> stOverride;  // trạng thái đường của ngày gốc lấy từ máy chủ (chế độ day); rỗng = tự tính
     vector<int> dayB, dayS;
     vector<vector<vector<int>>> cmds;
     double key = 0;
@@ -1025,7 +1054,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
     vector<MState> children;
-    vector<uint8_t> st = statusFrom(d >= 1 ? &ms.stay1 : nullptr, d >= 2 ? &ms.stay2 : nullptr);
+    vector<uint8_t> st = !ms.stOverride.empty() ? ms.stOverride : statusFrom(d >= 1 ? &ms.stay1 : nullptr, d >= 2 ? &ms.stay2 : nullptr);
     Tables tb, tbNext;
     buildTables(tb, st, opt.threads, cm.ban(d), opt.banPen);
     Ctx C;
@@ -1162,11 +1191,12 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
         if (!so.ok) { fprintf(stderr, "  [warn] day %d candidate invalid: %s\n", d + 1, so.err.c_str()); continue; }
         uint64_t sg = 1469598103934665603ULL;
         for (auto& a2 : so.end) { sg = (sg ^ (uint64_t)a2.pos) * 1099511628211ULL; sg = (sg ^ (uint64_t)a2.fuel) * 1099511628211ULL; }
-        sg ^= ((uint64_t)so.servings << 40) ^ ((uint64_t)so.brandMask << 7);
+        sg ^= ((uint64_t)so.servings << 40) ^ (so.brandMask.hash() << 7);
         if (find(seen.begin(), seen.end(), sg) != seen.end()) continue;
         seen.push_back(sg);
         MState ch = ms;
-        int b = __builtin_popcountll(so.brandMask);
+        ch.stOverride.clear();
+        int b = so.brandMask.count();
         ch.dayB.push_back(b); ch.dayS.push_back(so.servings);
         ch.Dsum += b; ch.Qsum += so.servings;
         ch.matchB |= so.brandMask;
@@ -1175,7 +1205,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
         ch.stay2 = ms.stay1; ch.stay1 = so.stay;
         ch.carry.assign(F->plan.begin() + 1, F->plan.end());
         ch.lastPlan = F->plan[0]; ch.lastStart = s0; ch.hasLast = true;
-        ch.key = 3000.0 * __builtin_popcountll(ch.matchB) + 1000.0 * ch.Dsum + ch.Qsum + (F->total - F->cache[0].val);
+        ch.key = 3000.0 * ch.matchB.count() + 1000.0 * ch.Dsum + ch.Qsum + (F->total - F->cache[0].val);
         ch.sig = sg;
         ch.predNext = C.Hh > 1 ? F->cache[1].brands : -1;
         children.push_back(std::move(ch));
@@ -1378,10 +1408,10 @@ static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt) {
     }
     MState* best = &beam[0];
     for (auto& x : beam) {
-        int a1 = __builtin_popcountll(x.matchB), a2 = __builtin_popcountll(best->matchB);
+        int a1 = x.matchB.count(), a2 = best->matchB.count();
         if (a1 > a2 || (a1 == a2 && (x.Dsum > best->Dsum || (x.Dsum == best->Dsum && x.Qsum > best->Qsum)))) best = &x;
     }
-    res.distinct = __builtin_popcountll(best->matchB);
+    res.distinct = best->matchB.count();
     res.D = best->Dsum; res.Q = best->Qsum;
     res.dayB = best->dayB; res.dayS = best->dayS;
     res.cmds = best->cmds;
@@ -1424,7 +1454,7 @@ static MatchResult checkPlan(const char* path) {
     vector<AState> ag(NA);
     for (int i = 0; i < NA; i++) ag[i] = {kinds[i], agentStart[i], FUEL};
     vector<int> s1, s2;
-    uint64_t mb = 0;
+    Mask mb;
     for (int d = 0; d < (int)days.size(); d++) {
         auto st = statusFrom(d >= 1 ? &s1 : nullptr, d >= 2 ? &s2 : nullptr);
         if (getenv("DUMP_STATUS")) {
@@ -1434,12 +1464,12 @@ static MatchResult checkPlan(const char* path) {
         }
         SimOut so = simDay(ag, days[d], st, daySteps[d]);
         if (!so.ok) { r.ok = false; r.err = "day " + to_string(d + 1) + ": " + so.err; return r; }
-        int b = __builtin_popcountll(so.brandMask);
+        int b = so.brandMask.count();
         r.D += b; r.Q += so.servings; mb |= so.brandMask;
         r.dayB.push_back(b); r.dayS.push_back(so.servings); r.dayMask.push_back(so.brandMask);
         ag = so.end; s2 = s1; s1 = so.stay;
     }
-    r.distinct = __builtin_popcountll(mb);
+    r.distinct = mb.count();
     return r;
 }
 
@@ -1501,7 +1531,7 @@ int main(int argc, char** argv) {
             printf("  day %zu (S=%d): %d types, %d servings", d + 1, daySteps[d], r.dayB[d], r.dayS[d]);
             if (r.dayB[d] < NBR) {
                 printf("  missed spots:");
-                for (int s2 = 0; s2 < NS; s2++) if (!(r.dayMask[d] & spotBrandBit[s2])) printf(" #%d(r%d,c%d)", s2, spotPos[s2] / W, spotPos[s2] % W);
+                for (int s2 = 0; s2 < NS; s2++) if (!r.dayMask[d].test(spotBrand[s2])) printf(" #%d(r%d,c%d)", s2, spotPos[s2] / W, spotPos[s2] % W);
             }
             printf("\n");
         }
