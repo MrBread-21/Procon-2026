@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
 DEFAULT_FLAGS = ("--auto", "1", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
 SKIP = ("kinds", "score", "day", "best", "stay")
+PAIR_FILE = "pair.txt"
 
 
 def binary_for(config, binary=None):
@@ -129,6 +130,25 @@ def prepare(config, kinds, folder, binary=None, timeout=8.0):
         return False
 
 
+def short_pairs(config, kinds, folder, binary=None, timeout=10.0):
+    """Các cặp ngày ngắn cần khung (`hexudon pairs`): list (a, b, deadline, patrols), ngày đánh số từ 0.
+
+    deadline: ngày (0-based) mà khung phải có trước khi lập kế hoạch, vì đặt trước đường cần 2 ngày.
+    """
+    problem = write_problem(config, folder)
+    cmd = [str(binary_for(config, binary)), "pairs", str(problem), "--kinds", ",".join(map(str, kinds))]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    found = []
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 5 and parts[0] == "pair":
+            found.append(tuple(int(x) for x in parts[1:]))
+    return found
+
+
 class CppSession:
     """Chạy `hexudon day` trong nền; result() đợi kết quả, choose(submitted) cho live.py."""
 
@@ -147,7 +167,9 @@ class CppSession:
         flags = list(DEFAULT_FLAGS if flags is None or not len(flags) else flags)
         cmd = [str(binary_for(config, binary)), "day", str(problem), str(self.state_path), str(self.out_path),
                "--budget-ms", str(int(budget * 1000)), "--threads", str(threads),
-               "--cache", str(self.folder / "cache.bin"), "--warm", str(self.folder / "warm.txt"), *flags]
+               "--cache", str(self.folder / "cache.bin"), "--warm", str(self.folder / "warm.txt"),
+               # Khung cặp ngày ngắn do máy B ghi vào đây (đổi tên từ .tmp); chưa có thì solver bỏ qua.
+               "--pair-wait", str(self.folder / PAIR_FILE), *flags]
         self.log = open(self.folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8")
         self.process = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT)
         self.actions, self.done = None, False
