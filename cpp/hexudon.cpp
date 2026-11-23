@@ -1260,7 +1260,7 @@ static void saveCache(const string& path, int NP, const vector<vector<int>>& ter
     remove(path.c_str());
     rename(tmp.c_str(), path.c_str());
 }
-static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
+static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0) {
     Common cm;
     for (int i = 0; i < NA; i++) (kinds[i] == 0 ? cm.pIds : cm.rIds).push_back(i);
     cm.NP = cm.pIds.size(); cm.NR = cm.rIds.size();
@@ -1321,7 +1321,7 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
         vector<vector<uint8_t>> R(D);  // ô đường đặt trước cho ngày ngắn d
         if (cm.terrByDay.size() != (size_t)D) cm.terrByDay.assign(D, {});
-        for (int d = D - 1; d >= 1; d--) {
+        for (int d = D - 1; d >= max(1, fromDay); d--) {
             if (daySteps[d] >= opt.w.shortFrac * mean) continue;
             if (d == pda || d == pdb) continue;
             vector<uint8_t> st(NC, 0);
@@ -1560,6 +1560,67 @@ static MatchResult checkPlan(const char* path) {
     return r;
 }
 
+// ============================================================ chế độ theo ngày (thi nhiều đội)
+// File trạng thái (do client thi ghi mỗi ngày):
+//   day <d>                     0-based, ngày cần lập kế hoạch
+//   kinds <k0> <k1> ...
+//   agent <pos> <fuel>          mỗi xe một dòng, theo thứ tự xe
+//   brands <b...>               id loại GỐC đã phục vụ trong trận (có thể rỗng)
+//   traffic <n>                 n dòng "<pos> <status 0/1/2>" (máy chủ trả cho hôm nay)
+//   stay1 <n>                   n dòng "<pos> <count>": lượt đứng trên ô đường của RIÊNG đội mình ngày d-1
+//   stay2 <n>                   như trên cho ngày d-2
+struct DayInput {
+    int d = -1;
+    vector<int> kinds, pos, fuel, brands;
+    vector<pair<int, int>> traffic, stay1, stay2;
+};
+static DayInput readDayInput(const char* path) {
+    DayInput in;
+    ifstream f(path);
+    if (!f) { fprintf(stderr, "cannot open state %s\n", path); exit(1); }
+    string line;
+    auto readPairs = [&](int n, vector<pair<int, int>>& out) {
+        for (int i = 0; i < n && getline(f, line); i++) {
+            istringstream ls(line); int a, b;
+            if (ls >> a >> b) out.push_back({a, b}); else i--;  // bỏ qua dòng trống
+        }
+    };
+    while (getline(f, line)) {
+        istringstream ls(line);
+        string tag;
+        if (!(ls >> tag)) continue;
+        int x;
+        if (tag == "day") ls >> in.d;
+        else if (tag == "kinds") while (ls >> x) in.kinds.push_back(x);
+        else if (tag == "agent") { int p, fu; ls >> p >> fu; in.pos.push_back(p); in.fuel.push_back(fu); }
+        else if (tag == "brands") while (ls >> x) in.brands.push_back(x);
+        else if (tag == "traffic") { int n = 0; ls >> n; readPairs(n, in.traffic); }
+        else if (tag == "stay1") { int n = 0; ls >> n; readPairs(n, in.stay1); }
+        else if (tag == "stay2") { int n = 0; ls >> n; readPairs(n, in.stay2); }
+    }
+    if (in.d < 0 || in.d >= D) { fprintf(stderr, "state: bad day %d\n", in.d); exit(1); }
+    if ((int)in.kinds.size() != NA || (int)in.pos.size() != NA) { fprintf(stderr, "state: need %d kinds/agents\n", NA); exit(1); }
+    for (int p : in.pos) if (p < 0 || p >= NC || cellT[p] == POND) { fprintf(stderr, "state: bad agent pos %d\n", p); exit(1); }
+    return in;
+}
+// Ước lượng lượt đứng mỗi ngày của đội khác trên từng ô đường: trạng thái máy chủ cho biết khoảng của tổng
+// (mình + đội khác, 1–2 ngày), trừ phần của mình. Khoảng "thông" lấy cận dưới (đa số ô đường vắng),
+// "đông" lấy giữa khoảng, "tắc" lấy cận dưới.
+static void estimateOthers(int d, const vector<uint8_t>& st, const vector<int>& s1, const vector<int>& s2) {
+    OTHER.clear();
+    if (PLAYERS <= 1 || d < 1) return;
+    OTHER.assign(NC, 0);
+    int nd = min(d, 2), bp = BUSY * PLAYERS, jp = JAM * PLAYERS;
+    for (int p = 0; p < NC; p++) {
+        if (cellT[p] != ROAD) continue;
+        int own = s1[p] + (d >= 2 ? s2[p] : 0), b = st[p], v;
+        if (b == 0) v = own;
+        else if (b == 1) { int lo = max(bp, own), hi = jp - 1; v = lo <= hi ? (lo + hi) / 2 : own; }
+        else v = max(jp, own);
+        OTHER[p] = (v - own + nd / 2) / nd;
+    }
+}
+
 static string arg(int argc, char** argv, const string& key, const string& def) {
     for (int i = 1; i + 1 < argc; i++) if (argv[i] == key) return argv[i + 1];
     return def;
@@ -1573,7 +1634,14 @@ static vector<int> parseKinds(const string& s) {
 int main(int argc, char** argv) {
     if (argc < 3) { fprintf(stderr, "usage: hexudon kinds|solve|check problem.txt ...\n"); return 1; }
     string mode = argv[1];
+    auto progT0 = chrono::steady_clock::now();
     readProblem(argv[2]);
+    DayInput din;
+    if (mode == "day") {
+        if (argc < 5) { fprintf(stderr, "usage: hexudon day problem.txt state.txt out.txt [--budget-ms N] [--cache f]\n"); return 1; }
+        din = readDayInput(argv[3]);
+        extraNodeCells = din.pos;
+    }
     pickNodes();
     int hw = thread::hardware_concurrency();
     RunOpt opt;
@@ -1613,6 +1681,56 @@ int main(int argc, char** argv) {
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
+    if (mode == "day") {
+        // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [cờ beam]
+        // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh. Lỗi -> mã thoát khác 0, không ghi file.
+        double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
+        opt.verbose = true;
+        int d = din.d;
+        vector<int> s1(NC, 0), s2(NC, 0);
+        for (auto [p, c] : din.stay1) if (p >= 0 && p < NC) s1[p] = c;
+        for (auto [p, c] : din.stay2) if (p >= 0 && p < NC) s2[p] = c;
+        vector<uint8_t> st(NC, 0);
+        for (auto [p, s] : din.traffic) if (p >= 0 && p < NC && cellT[p] == ROAD) st[p] = (uint8_t)max(0, min(2, s));
+        if (d == 0) st.assign(NC, 0);
+        estimateOthers(d, st, s1, s2);
+        Common cm = setupCommon(din.kinds, opt, d);
+        if (cm.NP == 0) { fprintf(stderr, "no patrol\n"); return 2; }
+        MState root;
+        root.ag.resize(NA);
+        for (int i = 0; i < NA; i++) root.ag[i] = {din.kinds[i], din.pos[i], din.kinds[i] == 0 ? din.fuel[i] : FUEL};
+        root.stay1 = s1; root.stay2 = s2;
+        root.stOverride = st;
+        for (int b : din.brands) {
+            auto it = lower_bound(brandIds.begin(), brandIds.end(), b);
+            if (it != brandIds.end() && *it == b) root.matchB.set(it - brandIds.begin());
+        }
+        double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
+        double planMs = max(300.0, budgetMs - used - 400.0);
+        fprintf(stderr, "day %d: setup %.0f ms, plan %.0f ms, others %s\n", d + 1, used, planMs, OTHER.empty() ? "no" : "est");
+        bool ok = true;
+        MState chosen = planDay(cm, root, d, opt, planMs, ok);
+        if (!ok || chosen.cmds.empty()) { fprintf(stderr, "day %d: no valid plan\n", d + 1); return 3; }
+        SimOut so = simDay(root.ag, chosen.cmds.back(), st, daySteps[d]);  // kiểm tra lại bằng mô phỏng chính xác
+        if (!so.ok) { fprintf(stderr, "day %d: plan invalid: %s\n", d + 1, so.err.c_str()); return 4; }
+        string tmp = string(argv[4]) + ".tmp";
+        {
+            ofstream out(tmp);
+            out << "kinds";
+            for (int k : din.kinds) out << " " << k;
+            out << "\nscore " << so.brandMask.count() << " " << so.servings << "\n";
+            for (auto& c : chosen.cmds.back()) {
+                for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
+                out << "\n";
+            }
+        }
+        remove(argv[4]);
+        rename(tmp.c_str(), argv[4]);
+        fprintf(stderr, "day %d: brands %d servings %d, total %.0f ms\n", d + 1, so.brandMask.count(), so.servings,
+                chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count());
+        printf("ok %d %d\n", so.brandMask.count(), so.servings);
+        return 0;
+    }
     if (mode == "check") {
         MatchResult r = checkPlan(argv[3]);
         if (!r.ok) { printf("INVALID %s\n", r.err.c_str()); return 1; }
