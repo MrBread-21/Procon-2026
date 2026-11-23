@@ -109,6 +109,17 @@ Lý do (đo 24/11, `results/cpp_solver/scaling/`):
 - `pair_study` 8 luồng × 150 s chỉ khả thi ~1/2 số lần cho Q1, trong khi khung quyết định D trên
   map khó (Q4: 320 có khung so với 317–318 không khung). Máy mạnh dành cho khung.
 
+Chia sẻ thư mục trên máy A (PowerShell quyền admin, làm trước giờ thi, chỉ cấp quyền cho tài khoản
+Windows của máy B):
+
+```powershell
+New-Item -ItemType Directory -Force F:\Research\Procon2026\BTL_TTUD\results\live
+New-SmbShare -Name live -Path F:\Research\Procon2026\BTL_TTUD\results\live -ChangeAccess "TEN-MAY-B\ten-tai-khoan"
+```
+
+Trên máy B thử ghi: `New-Item \\MAY-A\live\thu.txt` rồi xoá. Không có mạng LAN thì máy B ghi vào thư mục
+đồng bộ khác, miễn là máy A thấy file `pair_<a>_<b>.txt` trong thư mục `cpp` của trận trước hạn chót.
+
 **Máy A** (một client duy nhất cho đội/trận):
 
 ```powershell
