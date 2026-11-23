@@ -15,17 +15,17 @@ khớp mô phỏng 100%, mọi bài chạy đúng luật 25 s/ngày:
 
 | Câu | D / Q | Hạng |
 |---|---|---|
-| Q1 | 314 / 395 | 1 / 12 |
+| Q1 | 315 / 382 | 1 / 12 |
 | Q2 | 320 / 528 | 1 / 14 |
 | Q3 | 320 / 491 | 1 / 12 |
-| Q4 | 320 / 408 | 2 / 12 (đầu bảng 409) |
+| Q4 | 320 / 411 | 1 / 12 |
 | Q5 | 320 / 459 | 1 / 12 |
 
 Trước khi có solver C++, planner Python chỉ đạt Q1 304, Q2 319/477, Q3 317/445, Q4 314/398, Q5 318/431
 (hạng 4–7): **mất D** trên mọi câu, thêm thời gian hay đổi tham số đều không cứu được.
 
-Q3, Q4, Q5 lấy từ lượt chạy đúng như khi thi: client gọi `hexudon day` từng ngày, 25 s/ngày, 4 luồng,
-khung cặp ngày do "máy B" giả lập tính trong thời gian cho phép.
+Q1, Q3, Q4, Q5 lấy từ lượt chạy đúng như khi thi: client gọi `hexudon day` từng ngày, 25 s/ngày, 4–7 luồng,
+khung cặp ngày do "máy B" giả lập tính trước hạn chót (Q1, Q4: 300 s × 7 luồng ≈ máy 16 luồng × 150 s).
 
 **Giải đấu giả lập** (`experiments/tournament_sim.py`, 36 đội chung mặt đường, ngưỡng quy đổi như 46 đội,
 đường đông 30–56 ô/tắc 16–25 ô mỗi ngày; đội mình dùng `day` 20 s/4 luồng, 35 bot dùng `tour` Python):
