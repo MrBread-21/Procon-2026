@@ -1794,6 +1794,10 @@ int main(int argc, char** argv) {
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
         string warmFile = arg(argc, argv, "--warm", "");
         opt.verbose = true;
+        {   // --pair-wait f: khung cặp ngày ngắn do máy B gửi sang; có file (hợp lệ) thì nạp ở lần gọi này
+            string pw = arg(argc, argv, "--pair-wait", "");
+            if (!pw.empty()) { ifstream t(pw); if (t) opt.pairFile = pw; }
+        }
         int d = din.d;
         vector<int> s1(NC, 0), s2(NC, 0);
         for (auto [p, c] : din.stay1) if (p >= 0 && p < NC) s1[p] = c;
