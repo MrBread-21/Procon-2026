@@ -16,6 +16,7 @@
 #include <random>
 #include <thread>
 #include <vector>
+#include <string>
 using namespace std;
 static int H, W, NC, NS, P;
 static vector<int> cellT, spotPos, daySteps;
@@ -239,7 +240,8 @@ int main(int argc, char** argv) {
             int prev = A[k].back();
             for (int x : B[k]) { if (x != prev) walk(bestDB, prev, x, RB); prev = x; }
         }
-        FILE* f = fopen(outPath, "w");
+        string tmpPath = string(outPath) + ".tmp";  // ghi tạm rồi đổi tên: bên đọc không gặp file dở
+        FILE* f = fopen(tmpPath.c_str(), "w");
         fprintf(f, "days %d %d\n", da, db);
         for (int part = 0; part < 2; part++) {
             auto& V = part ? B : A;
@@ -254,6 +256,8 @@ int main(int argc, char** argv) {
             fprintf(f, "\n");
         }
         fclose(f);
+        remove(outPath);
+        rename(tmpPath.c_str(), outPath);
         printf("saved %s (roads A %d, B %d)\n", outPath, (int)count(RA.begin(), RA.end(), 1), (int)count(RB.begin(), RB.end(), 1));
     }
     printf("best: day %d needs %d steps (have %d), day %d needs %d steps (have %d) -> %s\n", da + 1, gA, Sa, db + 1, gB, Sb,
