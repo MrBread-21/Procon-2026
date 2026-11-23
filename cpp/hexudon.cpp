@@ -1610,6 +1610,7 @@ int main(int argc, char** argv) {
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
+    opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
     if (mode == "check") {
