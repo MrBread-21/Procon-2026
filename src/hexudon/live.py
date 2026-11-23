@@ -518,7 +518,7 @@ class MatchRunner:
         Không staged (Practice / chạy thử): chờ C++ rồi dùng luôn; C++ lỗi thì về tour Python.
         Trả (actions, metrics, budget đã dùng cho bài đầu) hoặc (None, None, budget) để đi nhánh cũ.
         """
-        cpp_budget = max(1.0, budget - 3.0)
+        cpp_budget = max(1.0, budget - 1.5)  # bài nhanh đã nộp làm dự phòng; C++ nộp lại ~24–25 s
         try:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
                                  binary=self.cpp.get('bin'), threads=self.cpp.get('threads', 8),

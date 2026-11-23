@@ -21,6 +21,7 @@ from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
 
 BENCH = ROOT / "experiments/mapbench"
+FULL_PAIR = False  # --pair-full: máy B mạnh, dùng nguyên --pair-seconds cho mọi cặp
 
 
 def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
@@ -31,7 +32,7 @@ def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
         if deadline < 2:
             continue
         # Máy B có ~15 s (hiện đề) + 30 s (chọn xe) + 30 s mỗi ngày trước hạn chót; chừa 15 s để chép file.
-        secs = min(seconds, 30 + 30 * deadline)
+        secs = seconds if FULL_PAIR else min(seconds, 30 + 30 * deadline)
         out = folder / pair_name(a, b)
         proc = subprocess.run([pair_bin, str(problem), str(patrols), str(a), str(b), str(secs), "1", str(out)],
                               capture_output=True, text=True, env=dict(os.environ, THREADS=str(threads)),
@@ -79,7 +80,11 @@ def main():
     parser.add_argument("--map-dir", default=str(BENCH / "maps"))
     parser.add_argument("--pair-seconds", type=int, default=0, help="> 0: giả lập máy B tính khung trước ngày 1")
     parser.add_argument("--pair-bin", default=str(ROOT / "cpp/pair_study.exe"))
+    parser.add_argument("--pair-full", action="store_true",
+                        help="Dùng nguyên --pair-seconds (giả lập máy B 16 luồng ~ 8 luồng × 2 thời gian)")
     args = parser.parse_args()
+    global FULL_PAIR
+    FULL_PAIR = args.pair_full
     known = {}
     if args.kinds_from and Path(args.kinds_from).exists():
         known = {r["map"]: r.get("kinds") for r in json.loads(Path(args.kinds_from).read_text(encoding="utf-8"))}
