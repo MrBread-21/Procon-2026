@@ -541,6 +541,10 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
 }
 
 static atomic<long long> g_iters(0);
+// hạn chót cứng toàn chương trình (pick): trận đang mô phỏng dừng ở đầu ngày kế tiếp khi quá hạn
+static chrono::steady_clock::time_point g_deadline;
+static bool g_hasDeadline = false;
+static bool pastDeadline() { return g_hasDeadline && chrono::steady_clock::now() > g_deadline; }
 struct Search {
     const Ctx& C;
     DayStart s0;
@@ -1464,6 +1468,7 @@ static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt0) {
     int B = max(1, opt.beam), M = max(1, opt.beam > 1 ? opt.cands : 1);
 
     for (int d = 0; d < lastDay; d++) {
+        if (pastDeadline()) { res.ok = false; res.err = "deadline"; return res; }
         auto dayT0 = chrono::steady_clock::now();
         auto elapsed = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - dayT0).count(); };
         double budget = opt.contest ? (daySecs[d] - opt.margin) * 1000.0 : opt.dayMs;
@@ -1846,10 +1851,12 @@ int main(int argc, char** argv) {
             cands.push_back(k);
         }
         struct Job { int c, rep; };
-        vector<Job> jobs;
-        for (size_t c = 0; c < cands.size(); c++) for (int r = 0; r < reps; r++) jobs.push_back({(int)c, r});
+        vector<Job> jobs;  // theo lượt trước: mọi đội hình đều có lượt 1 trước khi tới lượt 2
+        for (int r = 0; r < reps; r++) for (size_t c = 0; c < cands.size(); c++) jobs.push_back({(int)c, r});
         if (mode == "pick") {
             double budgetMs = stod(arg(argc, argv, "--budget-ms", "20000"));
+            g_deadline = progT0 + chrono::milliseconds((long long)max(500.0, budgetMs - 300.0));
+            g_hasDeadline = true;
             double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
             int rounds = (jobs.size() + max(1, opt.threads) - 1) / max(1, opt.threads);
             double perMatch = max(200.0, (budgetMs - used - 500.0) / max(1, rounds));
@@ -1859,16 +1866,19 @@ int main(int argc, char** argv) {
             fprintf(stderr, "pick: %zu jobs, %d rounds, %.0f ms/match, day %.0f ms\n", jobs.size(), rounds, perMatch, opt.dayMs);
         }
         vector<MatchResult> out(jobs.size());
+        vector<char> done(jobs.size(), 0);
         atomic<int> next(0);
         int T = opt.threads;
         vector<thread> th;
         for (int t = 0; t < T; t++)
             th.emplace_back([&]() {
                 for (;;) {
+                    if (pastDeadline()) break;
                     int j = next++;
                     if (j >= (int)jobs.size()) break;
                     RunOpt o = opt; o.threads = 1; o.seed = opt.seed + jobs[j].rep * 17;
                     out[j] = runMatch(cands[jobs[j].c], o);
+                    done[j] = 1;
                 }
             });
         for (auto& x : th) x.join();
@@ -1876,14 +1886,19 @@ int main(int argc, char** argv) {
         vector<int> order;
         vector<MatchResult> bestPer(cands.size());
         vector<double> meanU(cands.size(), 0), meanD(cands.size(), 0), meanQ(cands.size(), 0);
+        vector<int> cnt(cands.size(), 0);
         for (size_t j = 0; j < jobs.size(); j++) {
             int c = jobs[j].c;
+            if (!done[j] || out[j].err == "deadline") continue;  // lượt chưa chạy xong: không tính
             if (out[j].better(bestPer[c]) || bestPer[c].kinds.empty()) bestPer[c] = out[j];
+            cnt[c]++;
             if (!out[j].ok) continue;  // lượt lỗi tính 0 điểm
-            meanU[c] += out[j].distinct / (double)reps; meanD[c] += out[j].D / (double)reps; meanQ[c] += out[j].Q / (double)reps;
+            meanU[c] += out[j].distinct; meanD[c] += out[j].D; meanQ[c] += out[j].Q;
         }
+        for (size_t c = 0; c < cands.size(); c++) if (cnt[c]) { meanU[c] /= cnt[c]; meanD[c] /= cnt[c]; meanQ[c] /= cnt[c]; }
         for (size_t c = 0; c < cands.size(); c++) order.push_back(c);
         sort(order.begin(), order.end(), [&](int a, int b) {  // đúng thứ tự xếp hạng: loại toàn trận, D, Q
+            if ((cnt[a] > 0) != (cnt[b] > 0)) return cnt[a] > 0;  // đội hình chưa có lượt nào xếp cuối
             if (fabs(meanU[a] - meanU[b]) > 1e-9) return meanU[a] > meanU[b];
             if (fabs(meanD[a] - meanD[b]) > 1e-9) return meanD[a] > meanD[b];
             return meanQ[a] > meanQ[b];
