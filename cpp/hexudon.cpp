@@ -1778,6 +1778,28 @@ int main(int argc, char** argv) {
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
+    if (mode == "pairs") {
+        // hexudon pairs problem.txt --kinds ...: in các cặp ngày ngắn liền nhau cần khung pair_study (chỉ số 0-based)
+        //   "pair <a> <b> <deadline> <P>": file khung cần có trước đầu ngày <deadline> (đặt trước đường từ 2 ngày trước a);
+        //   lệnh máy B: pair_study problem.txt <P> <a> <b> <giây> 1 <file>
+        vector<int> kinds = parseKinds(arg(argc, argv, "--kinds", ""));
+        int P = 0; for (int k : kinds) P += k == 0;
+        if ((int)kinds.size() != NA || P == 0) { fprintf(stderr, "pairs: need --kinds with %d values\n", NA); return 1; }
+        int found = 0;
+        for (int d = 1; d < D;) {
+            if (!isShort(d, opt)) { d++; continue; }
+            int e = d; while (e + 1 < D && isShort(e + 1, opt)) e++;
+            if (e > d) {  // chuỗi ngày ngắn d..e: chọn cặp liền nhau ít bước nhất (khó nhất)
+                int a = d;
+                for (int k = d; k < e; k++) if (daySteps[k] + daySteps[k + 1] < daySteps[a] + daySteps[a + 1]) a = k;
+                printf("pair %d %d %d %d\n", a, a + 1, max(0, a - 2), P);
+                found++;
+            }
+            d = e + 1;
+        }
+        if (!found) printf("none\n");
+        return 0;
+    }
     if (mode == "prep") {
         // hexudon prep problem.txt --kinds 0,0,1,0,0 --cache f [--auto 1] [--terr-ms 1500]: chỉ dựng cache phân vùng
         // (gọi trong cửa sổ chọn xe, sau khi đã chọn đội hình), in "auto HARD|easy".
