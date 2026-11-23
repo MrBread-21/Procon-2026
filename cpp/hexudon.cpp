@@ -1799,11 +1799,18 @@ int main(int argc, char** argv) {
         for (int d = 1; d < D;) {
             if (!isShort(d, opt)) { d++; continue; }
             int e = d; while (e + 1 < D && isShort(e + 1, opt)) e++;
-            if (e > d) {  // chuỗi ngày ngắn d..e: chọn cặp liền nhau ít bước nhất (khó nhất)
-                int a = d;
-                for (int k = d; k < e; k++) if (daySteps[k] + daySteps[k + 1] < daySteps[a] + daySteps[a + 1]) a = k;
-                printf("pair %d %d %d %d\n", a, a + 1, max(0, a - 2), P);
-                found++;
+            if (e > d) {  // chuỗi ngày ngắn d..e: chia thành các cặp không chồng nhau; chuỗi lẻ bỏ ra ngày nhiều bước nhất
+                int len = e - d + 1, skip = -1;
+                if (len % 2 == 1) {
+                    for (int k = d; k <= e; k += 2)  // ngày bỏ ra phải ở vị trí chẵn để phần còn lại ghép cặp được
+                        if (skip < 0 || daySteps[k] > daySteps[skip]) skip = k;
+                }
+                for (int k = d; k <= e;) {
+                    if (k == skip) { k++; continue; }
+                    printf("pair %d %d %d %d\n", k, k + 1, max(0, k - 2), P);
+                    found++;
+                    k += 2;
+                }
             }
             d = e + 1;
         }
