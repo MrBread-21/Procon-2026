@@ -1,0 +1,162 @@
+[
+ {
+  "map": "gen_p28_0",
+  "pair": [
+   6,
+   7,
+   4
+  ],
+  "pair_secs": 150,
+  "feasible": true,
+  "pair_out": [
+   "best: day 7 needs 59 steps (have 70), day 8 needs 59 steps (have 71) -> KHẢ THI (trong giả định lạc quan)"
+  ],
+  "score": [
+   32,
+   320,
+   461
+  ],
+  "daily": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32
+  ],
+  "error": null,
+  "secs": 233.0
+ },
+ {
+  "map": "gen_shortpair_0",
+  "pair": [
+   6,
+   7,
+   4
+  ],
+  "pair_secs": 150,
+  "feasible": true,
+  "pair_out": [
+   "best: day 7 needs 55 steps (have 62), day 8 needs 61 steps (have 62) -> KHẢ THI (trong giả định lạc quan)"
+  ],
+  "score": [
+   32,
+   313,
+   400
+  ],
+  "daily": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   30,
+   27,
+   32,
+   32
+  ],
+  "error": null,
+  "secs": 231.3
+ },
+ {
+  "map": "gen_shortpair_1",
+  "pair": [
+   6,
+   7,
+   4
+  ],
+  "pair_secs": 150,
+  "feasible": false,
+  "pair_out": [
+   "best: day 7 needs 64 steps (have 63), day 8 needs 74 steps (have 63) -> KHÔNG khả thi trong giả định lạc quan"
+  ],
+  "score": [
+   32,
+   306,
+   355
+  ],
+  "daily": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   28,
+   26,
+   28,
+   32,
+   32
+  ],
+  "error": null,
+  "secs": 234.4
+ },
+ {
+  "map": "real_m28_q1",
+  "pair": [
+   6,
+   7,
+   4
+  ],
+  "pair_secs": 150,
+  "feasible": true,
+  "pair_out": [
+   "best: day 7 needs 60 steps (have 65), day 8 needs 64 steps (have 64) -> KHẢ THI (trong giả định lạc quan)"
+  ],
+  "score": [
+   32,
+   312,
+   380
+  ],
+  "daily": [
+   32,
+   31,
+   32,
+   32,
+   30,
+   32,
+   30,
+   29,
+   32,
+   32
+  ],
+  "error": null,
+  "secs": 231.4
+ },
+ {
+  "map": "real_m28_q4",
+  "pair": [
+   4,
+   5,
+   2
+  ],
+  "pair_secs": 100,
+  "feasible": true,
+  "pair_out": [
+   "best: day 5 needs 61 steps (have 70), day 6 needs 64 steps (have 73) -> KHẢ THI (trong giả định lạc quan)"
+  ],
+  "score": [
+   32,
+   320,
+   396
+  ],
+  "daily": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   32
+  ],
+  "error": null,
+  "secs": 177.2
+ }
+]

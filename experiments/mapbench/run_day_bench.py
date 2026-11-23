@@ -14,17 +14,39 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from hexudon.cpp_bridge import CppSession, pick_kinds, prepare  # noqa: E402
+import os
+import subprocess
+from hexudon.cpp_bridge import CppSession, pair_name, pick_kinds, prepare, short_pairs, write_problem  # noqa: E402
 from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
 
 BENCH = ROOT / "experiments/mapbench"
 
 
-def play(cfg, kinds, budget, threads, folder, binary, flags):
+def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
+    """Giả lập máy B: tính khung mọi cặp ngày ngắn có hạn chót >= 2 trước ngày 1 (thời gian như khi thi)."""
+    made = []
+    problem = write_problem(cfg, folder)
+    for a, b, deadline, patrols in short_pairs(cfg, kinds, folder, binary=binary):
+        if deadline < 2:
+            continue
+        # Máy B có ~15 s (hiện đề) + 30 s (chọn xe) + 30 s mỗi ngày trước hạn chót; chừa 15 s để chép file.
+        secs = min(seconds, 30 + 30 * deadline)
+        out = folder / pair_name(a, b)
+        proc = subprocess.run([pair_bin, str(problem), str(patrols), str(a), str(b), str(secs), "1", str(out)],
+                              capture_output=True, text=True, env=dict(os.environ, THREADS=str(threads)),
+                              timeout=secs + 60)
+        if "KHÔNG" in proc.stdout and out.exists():
+            out.unlink()
+        made.append((a, b, secs, out.exists()))
+    return made
+
+
+def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair_seconds=0):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     prepare(cfg, kinds, folder, binary=binary)
+    made = frames(cfg, kinds, folder, binary, pair_bin, pair_seconds, threads) if pair_seconds else []
     players = cfg.get("players", 1) or 1
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
@@ -41,7 +63,8 @@ def play(cfg, kinds, budget, threads, folder, binary, flags):
         result = simulate_day(board, state, actions, steps)
         daily.append(result.state.daily_sum - state.daily_sum)
         state = result.state
-    return {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures}
+    return {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
+            "frames": made}
 
 
 def main():
@@ -53,13 +76,16 @@ def main():
     parser.add_argument("--flags", default="", help="Rỗng = cờ mặc định của cpp_bridge (--auto 1, beam)")
     parser.add_argument("--kinds-from", default=str(BENCH / "results/v0_2s.json"))
     parser.add_argument("--tag", default="day_auto")
+    parser.add_argument("--map-dir", default=str(BENCH / "maps"))
+    parser.add_argument("--pair-seconds", type=int, default=0, help="> 0: giả lập máy B tính khung trước ngày 1")
+    parser.add_argument("--pair-bin", default=str(ROOT / "cpp/pair_study.exe"))
     args = parser.parse_args()
     known = {}
     if args.kinds_from and Path(args.kinds_from).exists():
         known = {r["map"]: r.get("kinds") for r in json.loads(Path(args.kinds_from).read_text(encoding="utf-8"))}
     out = BENCH / "results" / f"{args.tag}.json"
     rows = []
-    for path in sorted((BENCH / "maps").glob(args.maps)):
+    for path in sorted(Path(args.map_dir).glob(args.maps)):
         cfg = json.loads(path.read_text(encoding="utf-8-sig"))
         name = path.stem
         folder = BENCH / "work" / args.tag / name
@@ -67,7 +93,8 @@ def main():
             or [int(i == 0) for i in range(len(cfg["agents"]))]
         started = time.time()
         try:
-            row = play(cfg, kinds, args.budget, args.threads, folder, args.bin, args.flags.split())
+            row = play(cfg, kinds, args.budget, args.threads, folder, str(Path(args.bin).resolve()), args.flags.split(),
+                       str(Path(args.pair_bin).resolve()), args.pair_seconds)
         except Exception as error:
             row = {"error": f"{type(error).__name__}: {error}"}
         row.update(map=name, kinds=kinds, secs=round(time.time() - started, 1),
@@ -75,7 +102,7 @@ def main():
         rows.append(row)
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{name:24} {kinds} D_ref {row['d_ref']} | {row.get('score')} max {row.get('max_secs')}s/ngày "
-              f"lỗi {row.get('failures', row.get('error'))}", flush=True)
+              f"lỗi {row.get('failures', row.get('error'))} khung {row.get('frames')} D/ngày {row.get('daily')}", flush=True)
 
 
 if __name__ == "__main__":
