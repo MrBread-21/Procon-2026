@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
         }
     };
     vector<thread> th;
-    int T = getenv("THREADS") ? atoi(getenv("THREADS")) : 8;
+    int T = getenv("THREADS") ? atoi(getenv("THREADS")) : max(1u, thread::hardware_concurrency());  // mặc định: mọi luồng của máy
     for (int t = 0; t < T; t++) th.emplace_back(work, t);
     for (auto& x : th) x.join();
     if (outPath && !bestA.perm.empty()) {
