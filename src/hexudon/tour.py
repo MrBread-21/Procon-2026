@@ -42,7 +42,7 @@ class Legs:
         size = board.width * board.height
         self.cost = [board.cost(p, traffic) if board.terrain(p) != 3 else (0, 0) for p in range(size)]
         self.nbrs = [board.neighbors(p) if board.terrain(p) != 3 else [] for p in range(size)]
-        self.trees, self.legs = {}, {}
+        self.trees, self.legs, self.ticks = {}, {}, {}
 
     def tree(self, source, variant):
         key = source, variant
@@ -85,6 +85,20 @@ class Legs:
                 pos = parent[pos]
             self.legs[key] = steps[goal], fuel[goal], frozenset(spots)
         return self.legs[key]
+
+    def road_ticks(self, start, goal, variant):
+        """Các (ô đường, số lượt) mà chặng start -> goal để lại trên mặt đường (ô nguồn của từng bước)."""
+        key = start, goal, variant
+        if key not in self.ticks:
+            _, _, parent, _ = self.tree(start, variant)
+            found, pos = [], goal
+            if start == goal or parent[goal] != -1:
+                while pos != start:
+                    pos = parent[pos]
+                    if self.board.terrain(pos) == 1:
+                        found.append((pos, self.cost[pos][0]))
+            self.ticks[key] = tuple(found)
+        return self.ticks[key]
 
     def directions(self, start, goal, variant):
         _, _, parent, pdir = self.tree(start, variant)
@@ -219,7 +233,31 @@ class DayProblem:
         new = len(brands - self.state.brands)
         spent = sum(r.spent for r in runs.values())
         steps = sum(r.steps for r in runs.values())
+        if PARAMS["road_damage"]:
+            return new, len(brands), portions, -self.road_damage(runs), -spent, -steps
         return new, len(brands), portions, -spent, -steps
+
+    def road_damage(self, runs):
+        """Mức tắc mà lượt đi hôm nay của cả đội gây thêm cho ngày mai và ngày kia (đông = 1, tắc = 3).
+
+        Chỉ đúng khi mặt đường do riêng đội mình tạo (Practice, players = 1): ngưỡng so trực tiếp với
+        số lượt. Dùng làm tiêu chí phụ sau số suất, trước nhiên liệu.
+        """
+        counts = Counter()
+        for run in runs.values():
+            for segment in run.segments:
+                if segment[0] == "leg":
+                    for pos, ticks in self.legs.road_ticks(*segment[1:]):
+                        counts[pos] += ticks
+        board = self.board
+        history = self.state.road_history[-1] if self.state.road_history else {}
+        busy, jammed = board.busy_threshold, board.jammed_threshold
+        level = lambda total: 3 if total >= jammed else 1 if total >= busy else 0
+        damage = 0.0
+        for pos, count in counts.items():
+            before = history.get(pos, 0)
+            damage += level(before + count) - level(before) + 0.5 * level(count)
+        return damage
 
     def coverage(self, runs):
         """Số loại tối đa ngày mai theo bản dựng chỉ nhắm loại, giao thông hôm nay làm dự báo."""
@@ -409,7 +447,7 @@ def extended_move(problem, routes, variants, rng, kind=None):
 # Tham số tìm kiếm (giá trị mặc định = cấu hình đã kiểm chứng). Các thí nghiệm ghi đè trong tiến
 # trình con. OPERATOR_WEIGHTS: xác suất chọn từng toán tử phá; ALNS > 0 bật tự điều chỉnh trọng số
 # theo mức thành công (tốc độ học), 0 = giữ cố định.
-PARAMS = {"positions": 3, "noise": 0.5, "max_remove": 4, "segment": 4, "alns": 0.0, "escort": True,
+PARAMS = {"positions": 3, "noise": 0.5, "max_remove": 4, "segment": 4, "alns": 0.0, "escort": True, "road_damage": False,
           "weights": {"variant_segment": 0.105, "segment": 0.14, "random": 0.455,
                       "reverse": 0.12, "swap": 0.09, "worst": 0.09}}
 EXTENDED = ("reverse", "swap", "worst")
