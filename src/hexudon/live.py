@@ -19,6 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
+from .cpp_bridge import CppSession, pick_kinds, prepare
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +82,9 @@ def authoritative_state(board, raw, own, journal):
 
 
 def predict(board, state, algorithm, seconds, workers=1, seed=0, parallel_objective="lookahead"):
+    if algorithm == 'cpp':
+        # Solver C++ chạy qua CppSession; khi được gọi trực tiếp (dự phòng) thì dùng tour Python.
+        algorithm = 'tour'
     if algorithm != 'rollout':
         plan = plan_day(board, state, board.day_steps[state.day], algorithm, seconds, workers=workers,
                         seed=seed, parallel_objective=parallel_objective)
@@ -119,7 +123,7 @@ class MatchRunner:
                  seconds=20., reserve=4., selection_seconds=8., roles='auto', kinds=None,
                  poll=1., dry_run=False, inspect=False, max_days=None, clock=time,
                  predictor=predict, team_id=None, resubmit=True, workers=1, seed=0,
-                 parallel_objective="lookahead", two_day=True):
+                 parallel_objective="lookahead", two_day=True, cpp=None):
         self.api, self.game_id, self.folder = api, game_id, Path(folder)
         self.team_id = str(team_id or api.team_id or '')
         if not self.team_id:
@@ -135,6 +139,8 @@ class MatchRunner:
         self.seed, self.parallel_objective = seed, parallel_objective
         # two_day: tìm bài nộp lại bằng TwoDaySession (chọn theo điểm sau ngày mai) thay cho AnytimeSession.
         self.two_day = two_day
+        # cpp: {'bin', 'threads', 'flags'} cho --algorithm cpp (solver C++ chạy song song với bài nộp nhanh).
+        self.cpp = cpp or {}
         self.folder.mkdir(parents=True, exist_ok=True)
         self.checkpoint = self.folder/('preview_checkpoint.json' if dry_run else 'checkpoint.json')
         self.journal = json.loads(self.checkpoint.read_text(encoding='utf-8')) if self.checkpoint.exists() else {'submitted': {}}
@@ -248,8 +254,23 @@ class MatchRunner:
         elif self.roles == 'last-supply':
             kinds = [0]*(len(board.starts)-1)+[1]
         else:
-            strategy = self.algorithm if self.algorithm in ('lookahead', 'tour') else 'greedy'
-            kinds, _, _ = select_types(board, budget, strategy, workers=max(1, self.workers))
+            kinds = None
+            if self.algorithm == 'cpp':
+                # C++ chỉ dùng hơn nửa ngân sách; phần còn lại để dự phòng bằng Python và gửi đội hình.
+                kinds = pick_kinds(self.config, max(1., budget*.55), self.folder/'cpp', binary=self.cpp.get('bin'),
+                                   threads=self.cpp.get('threads', 8))
+                if kinds is None:
+                    print('Solver C++ không chọn được đội hình; dùng bộ chọn Python.', flush=True)
+                    if deadline is not None:
+                        budget = max(0., deadline-self.clock.monotonic()-self.reserve)
+                    budget = budget*.7
+                    if budget < 1.:
+                        # Không kịp chạy bộ chọn: một xe tiếp tế ở vị trí đầu (an toàn hơn toàn tuần tra).
+                        kinds = [int(i == 0) for i in range(len(board.starts))] if len(board.starts) > 1 else [0]
+            if kinds is None:
+                strategy = 'tour' if self.algorithm == 'cpp' else (
+                    self.algorithm if self.algorithm in ('lookahead', 'tour') else 'greedy')
+                kinds, _, _ = select_types(board, budget, strategy, workers=max(1, self.workers))
         State.initial(board, kinds)
         if 0 not in kinds:
             raise ValueError('Đội hình cần ít nhất một xe tuần tra.')
@@ -260,6 +281,12 @@ class MatchRunner:
         self.request('POST', '/api/game/agent-types', {'game_id': self.game_id, 'types': kinds}, deadline)
         self.journal['types'] = kinds
         self.save()
+        if self.algorithm == 'cpp':
+            # Dựng cache phân vùng trong phần còn lại của cửa sổ chọn xe (ngày 1 đỡ tốn thời gian).
+            left = 8. if deadline is None else max(0., deadline-self.clock.monotonic()-1.)
+            if left > 2. and prepare(self.config, kinds, self.folder/'cpp', binary=self.cpp.get('bin'),
+                                     timeout=min(8., left)):
+                print('Solver C++ đã dựng cache phân vùng.', flush=True)
 
     def run(self):
         config, board, completed, last_notice = None, None, 0, None
@@ -383,7 +410,9 @@ class MatchRunner:
                 budget = self.day_budget(day, deadline)
                 staged = mode=='timed' and self.resubmit and not self.dry_run and budget > 8
                 actions = None
-                if staged and self.algorithm=='tour' and self.two_day:
+                if self.algorithm=='cpp':
+                    actions, metrics, budget = self.start_cpp(board, state, day, budget, staged, mode)
+                if actions is None and staged and self.algorithm=='tour' and self.two_day:
                     # Các phương án chạy trong nhóm tiến trình suốt ngày; bài nộp nhanh lập trong tiến trình
                     # chính (một tiến trình) để không xếp hàng sau các phương án và trễ bài đầu tiên.
                     try:
@@ -481,6 +510,43 @@ class MatchRunner:
             self.clock.sleep(self.poll)
 
 
+    def start_cpp(self, board, state, day, budget, staged, mode):
+        """Khởi động solver C++ cho ngày này.
+
+        staged (trận tính giờ, có nộp lại): lập nhanh một bài bằng tour Python để nộp ngay, C++ chạy
+        song song tới gần hết ngân sách, improve() nộp lại bài C++ qua session.choose().
+        Không staged (Practice / chạy thử): chờ C++ rồi dùng luôn; C++ lỗi thì về tour Python.
+        Trả (actions, metrics, budget đã dùng cho bài đầu) hoặc (None, None, budget) để đi nhánh cũ.
+        """
+        cpp_budget = max(1.0, budget - 3.0)
+        try:
+            session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
+                                 binary=self.cpp.get('bin'), threads=self.cpp.get('threads', 8),
+                                 flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'))
+        except Exception as error:
+            print(f'Không chạy được solver C++ ({type(error).__name__}: {error}); dùng tour Python.', flush=True)
+            return None, None, budget
+        if staged:
+            self.session = session
+            quick = min(budget, max(3., .12*budget))
+            try:
+                plan = plan_day(board, state, board.day_steps[day], 'tour', quick)
+                return plan.actions, {'algorithm': 'tour', 'cpp_pending': True}, quick
+            except Exception as error:
+                print(f'Planner nhanh lỗi ({error}); dùng Greedy.', flush=True)
+                plan = plan_day(board, state, board.day_steps[day], 'greedy', min(quick, 2.))
+                return plan.actions, {'algorithm': 'greedy', 'cpp_pending': True}, quick
+        try:
+            actions = session.result()
+        except Exception as error:
+            print(f'Solver C++ lỗi ({type(error).__name__}: {error}).', flush=True)
+            actions = None
+        if actions is not None:
+            return actions, {'algorithm': 'cpp'}, budget
+        print(f'Ngày {day+1}: solver C++ không trả kế hoạch hợp lệ (mã {session.process.returncode}); '
+              'dùng tour Python.', flush=True)
+        return None, None, max(1., budget-cpp_budget)
+
     def improve(self, board, state, day, entry, deadline, mode):
         """Máy chủ giữ bài hợp lệ cuối cùng: chỉ nộp lại khi simulator xác nhận bài mới tốt hơn."""
         entry['stage'] = 'final'
@@ -488,7 +554,7 @@ class MatchRunner:
         if budget < 2:
             self.save()
             return
-        if isinstance(self.session, TwoDaySession):
+        if isinstance(self.session, (TwoDaySession, CppSession)):
             self.improve_two_day(board, state, day, entry, deadline, mode)
             return
         try:
@@ -660,7 +726,12 @@ def main():
     parser.add_argument('game_id',nargs='?',help='ID trận, ID Practice hoặc tên câu như Q02; có thể nhập khi được hỏi')
     parser.add_argument('--game-id',dest='id_option')
     parser.add_argument('--match',type=int,help='Mã trận chứa câu khi tên câu có ở nhiều trận (xem phan_tich_map.py --danh-sach)')
-    parser.add_argument('--algorithm','--predict',choices=['greedy','lookahead','rollout','tour'],default='greedy')
+    parser.add_argument('--algorithm','--predict',choices=['greedy','lookahead','rollout','tour','cpp'],default='greedy')
+    parser.add_argument('--cpp-bin',help='Đường dẫn solver C++ (mặc định cpp/hexudon.exe)')
+    parser.add_argument('--cpp-threads',type=int,default=max(1,(os.cpu_count() or 2)-1),
+                        help='Số luồng cho solver C++')
+    parser.add_argument('--cpp-flags',default='',
+                        help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
     parser.add_argument('--seconds',type=float,
                         help='Trần giây lập kế hoạch mỗi ngày; mặc định daySeconds của config trừ --reserve')
@@ -695,6 +766,7 @@ def main():
         parser.error('ID trận không hợp lệ; chỉ nhập ID, không nhập toàn bộ URL.')
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
+    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split()} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')
     if (args.seconds is not None and args.seconds<=0) or args.reserve<1 or args.poll<=0 or (
@@ -727,7 +799,7 @@ def main():
         poll=args.poll,dry_run=args.dry_run,inspect=args.inspect,max_days=args.max_days,team_id=team,
         predictor=partial(predict,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective),
         resubmit=not args.no_resubmit,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective,
-        two_day=not args.no_hai_ngay)
+        two_day=not args.no_hai_ngay,cpp=cpp)
     try:
         with run_lock(folder):
             finished = runner.run()

@@ -130,8 +130,15 @@ def main():
     parser.add_argument("--crash-at", type=float,
                         help="Ngắt runner (như Ctrl+C) ở giây thứ X kể từ đầu trận, rồi chạy lại runner mới cùng checkpoint")
     parser.add_argument("--restart-delay", type=float, default=5.0, help="Giây chờ trước khi chạy lại")
+    parser.add_argument("--config", help="File config JSON bất kỳ (thay cho --case)")
+    parser.add_argument("--algorithm", choices=["tour", "cpp"], default="tour")
+    parser.add_argument("--cpp-bin", help="Solver C++ (mặc định cpp/hexudon.exe)")
+    parser.add_argument("--cpp-threads", type=int, default=4)
     args = parser.parse_args()
-    config = json.loads((ROOT / "output/team_selection" / args.case / "config.json").read_text(encoding="utf-8"))
+    config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
+    if args.config:
+        args.case = config_path.stem
+    config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     if args.selection_seconds:
         config["agent_selection_time_limit"] = args.selection_seconds
     server = TimedServer(config, args.day_seconds, args.latency, args.errors)
@@ -142,10 +149,12 @@ def main():
         threading.Timer(args.crash_at, _thread.interrupt_main).start()
 
     def make_runner(folder):
-        return MatchRunner(server, "rehearsal", folder, algorithm="tour", mode="timed", seconds=None,
+        cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": []} if args.algorithm == "cpp" else None
+        return MatchRunner(server, "rehearsal", folder, algorithm=args.algorithm, mode="timed", seconds=None,
                            selection_seconds=None, poll=0.3, clock=Clock, predictor=predictor,
-                           workers=args.workers)
+                           workers=args.workers, cpp=cpp)
 
+    (ROOT / "scratch").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "scratch") as folder:
         log = io.StringIO()
         started = time.monotonic()

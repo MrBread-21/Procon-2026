@@ -57,3 +57,8 @@ __pycache__/
 !/experiments/rl_policy_results/training_metadata.json
 !/experiments/rl_policy_results/evaluation_summary.json
 !/experiments/rl_policy_results/evaluation_audit.json
+
+# Bộ đo solver C++: thư mục chạy tạm và binary build tại máy (-march=native)
+/experiments/mapbench/work/
+/cpp_bench_bin/
+*.exe

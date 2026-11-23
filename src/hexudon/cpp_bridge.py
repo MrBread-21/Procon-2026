@@ -1,0 +1,194 @@
+"""Cầu nối tới solver C++ (cpp/hexudon.exe, cpp/hexudon_big.exe) cho client thi theo ngày.
+
+Mỗi ngày: ghi file đề và file trạng thái từ dữ liệu máy chủ, chạy `hexudon day` trong tiến trình con
+với ngân sách gần hết ngày, đọc lệnh của ngày đó, kiểm tra bằng simulator Python. Client (live.py) nộp
+nhanh một bài bằng tour Python trước; CppSession.choose() trả bài C++ để nộp lại.
+
+Định dạng file trạng thái (thống nhất với solver C++):
+    day <d>
+    kinds <k0> <k1> ...
+    agent <pos> <fuel>            (mỗi xe một dòng)
+    brands <b...>                 (brand gốc đã phục vụ trong trận)
+    traffic <n>  + n dòng "<pos> <0|1|2>"
+    stay1 <n>    + n dòng "<pos> <count>"   (lượt của riêng đội mình ngày d-1)
+    stay2 <n>    + n dòng "<pos> <count>"   (ngày d-2)
+File ra của `day`: dòng `kinds`, `score`, NA dòng lệnh, dòng `stay p:c ...`. Mã thoát 0 là có kế hoạch.
+Binary thường chỉ nhận tối đa 64 điểm/loại (thoát mã 5): map lớn hơn dùng hexudon_big.exe.
+"""
+
+from pathlib import Path
+import subprocess
+import time
+
+from .simulator import simulate_day
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
+DEFAULT_FLAGS = ("--auto", "1", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
+SKIP = ("kinds", "score", "day", "best", "stay")
+
+
+def binary_for(config, binary=None):
+    """Binary phù hợp kích thước đề: hơn 64 điểm hoặc 64 loại thì dùng bản _big cạnh binary thường."""
+    path = Path(binary or DEFAULT_BIN).resolve()
+    brands = len({s["brand"] for s in config["spots"]})
+    if (len(config["spots"]) > 64 or brands > 64) and not path.stem.endswith("_big"):
+        big = path.with_name(path.stem + "_big" + path.suffix)
+        if big.exists():
+            return big
+    return path
+
+
+def problem_text(config):
+    m = config["map"]
+    out = [f"{m['height']} {m['width']}"]
+    out += [" ".join(map(str, row)) for row in m["cells"]]
+    out.append(str(len(config["spots"])))
+    out += [f"{s['pos']} {s['brand']} {s['stocks']}" for s in config["spots"]]
+    out.append(str(len(config["agents"])))
+    out.append(" ".join(map(str, config["agents"])))
+    out.append(str(config["fuelLimits"]))
+    out.append(str(len(config["daySteps"])))
+    out.append(" ".join(map(str, config["daySteps"])))
+    out.append(f"{config.get('players', 1) or 1} {config['busyThreshold']} {config['jammedThreshold']}")
+    secs = config.get("daySeconds") or [30] * len(config["daySteps"])
+    out.append(" ".join(str(int(x)) for x in secs))
+    out.append(str(int(config.get("agent_selection_time_limit") or 30)))
+    return "\n".join(out) + "\n"
+
+
+def state_text(state):
+    lines = [f"day {state.day}", "kinds " + " ".join(str(a.kind) for a in state.agents)]
+    lines += [f"agent {a.pos} {a.fuel}" for a in state.agents]
+    lines.append("brands " + " ".join(str(b) for b in sorted(state.brands)))
+    roads = sorted(state.traffic.items())
+    lines.append(f"traffic {len(roads)}")
+    lines += [f"{p} {s}" for p, s in roads]
+    history = list(state.road_history or [])
+    for label, index in (("stay1", -1), ("stay2", -2)):
+        counts = history[index] if len(history) >= -index else {}
+        items = sorted((int(p), c) for p, c in counts.items() if c)
+        lines.append(f"{label} {len(items)}")
+        lines += [f"{p} {c}" for p, c in items]
+    return "\n".join(lines) + "\n"
+
+
+def read_actions(path, cars):
+    """Khối lệnh một ngày: mỗi xe một dòng số nguyên; bỏ qua các dòng thông tin (SKIP)."""
+    rows = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        text = line.strip()
+        if text.split(" ", 1)[0] in SKIP:
+            continue
+        rows.append([int(x) for x in text.split()] if text else [])
+    while rows and len(rows) > cars and not rows[-1]:
+        rows.pop()
+    if len(rows) != cars:
+        raise ValueError(f"solver trả {len(rows)} dòng lệnh, cần {cars}")
+    return rows
+
+
+def write_problem(config, folder):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    problem = folder / "problem.txt"
+    problem.write_text(problem_text(config), encoding="utf-8")
+    return problem
+
+
+def pick_kinds(config, budget, folder, binary=None, threads=8):
+    """Chọn đội hình bằng `hexudon pick` (mô phỏng nhanh cả trận cho mọi đội hình, xếp theo U, D, Q).
+
+    Trả list kinds hoặc None (lỗi / quá giờ) để client dùng bộ chọn Python.
+    """
+    problem = write_problem(config, folder)
+    cars = len(config["agents"])
+    cmd = [str(binary_for(config, binary)), "pick", str(problem), "--budget-ms", str(int(budget * 1000)),
+           "--threads", str(threads), "--maxref", "2", "--reps", "2"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=budget + 2)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    for line in reversed(proc.stdout.splitlines()):
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "best":
+            kinds = [int(c) for c in parts[1].split(",")]
+            return kinds if len(kinds) == cars and 0 in kinds else None
+    return None
+
+
+def prepare(config, kinds, folder, binary=None, timeout=8.0):
+    """Dựng cache phân vùng ngay sau khi chọn xe (`hexudon prep`); lỗi thì bỏ qua (ngày 1 tự tính)."""
+    folder = Path(folder)
+    problem = write_problem(config, folder)
+    cmd = [str(binary_for(config, binary)), "prep", str(problem), "--kinds", ",".join(map(str, kinds)),
+           "--cache", str(folder / "cache.bin"), "--auto", "1"]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
+class CppSession:
+    """Chạy `hexudon day` trong nền; result() đợi kết quả, choose(submitted) cho live.py."""
+
+    def __init__(self, config, board, state, budget, folder, binary=None, threads=8, flags=None,
+                 keep_traffic=True):
+        self.board, self.state, self.keep_traffic = board, state, keep_traffic
+        self.folder = Path(folder)
+        problem = write_problem(config, self.folder)
+        day = state.day
+        self.state_path = self.folder / f"state_{day + 1:02d}.txt"
+        self.out_path = self.folder / f"cpp_{day + 1:02d}.txt"
+        self.state_path.write_text(state_text(state), encoding="utf-8")
+        if self.out_path.exists():
+            self.out_path.unlink()
+        self.until = time.time() + budget + 1.5
+        flags = list(DEFAULT_FLAGS if flags is None or not len(flags) else flags)
+        cmd = [str(binary_for(config, binary)), "day", str(problem), str(self.state_path), str(self.out_path),
+               "--budget-ms", str(int(budget * 1000)), "--threads", str(threads),
+               "--cache", str(self.folder / "cache.bin"), "--warm", str(self.folder / "warm.txt"), *flags]
+        self.log = open(self.folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8")
+        self.process = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT)
+        self.actions, self.done = None, False
+
+    def result(self):
+        """Đợi solver tới hạn; trả lệnh ngày (đã kiểm tra hợp lệ) hoặc None."""
+        if self.done:
+            return self.actions
+        self.done = True
+        try:
+            self.process.wait(timeout=max(0.0, self.until - time.time()))
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        finally:
+            self.log.close()
+        if self.process.returncode != 0 or not self.out_path.exists():
+            return None
+        actions = read_actions(self.out_path, len(self.state.agents))
+        checked = simulate_day(self.board, self.state, actions, self.board.day_steps[self.state.day])
+        self.actions = actions if checked.valid else None
+        return self.actions
+
+    def choose(self, submitted):
+        """Bài C++ nếu hôm nay không kém bài đã nộp ở (U, D).
+
+        C++ chọn theo nhiều ngày phía trước (beam, giữ đường cho ngày ngắn) nên có thể chấp nhận ít suất
+        hơn hôm nay; chỉ chặn khi nó mất loại so với bài nhanh, vì U, D xếp trên Q.
+        """
+        actions = self.result()
+        info = {"submitted_value": None, "best_value": None, "weights": "cpp",
+                "returncode": self.process.returncode}
+        if actions is None:
+            return None, info
+        steps = self.board.day_steps[self.state.day]
+        base = simulate_day(self.board, self.state, submitted, steps)
+        mine = simulate_day(self.board, self.state, actions, steps)
+        today = lambda r: (len(r.state.brands), r.state.daily_sum, r.state.portions)
+        info.update(submitted_value=today(base) if base.valid else None, best_value=today(mine))
+        if base.valid and today(mine)[:2] < today(base)[:2]:
+            return None, info
+        if base.valid and actions == submitted:
+            return None, info
+        return actions, info
