@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, pick_kinds, prepare
+from .cpp_bridge import CppSession, binary_for, pick_kinds, prepare
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -651,7 +651,7 @@ class MatchRunner:
               f'{info["best_value"]} (phạt đường {info["weights"]}).', flush=True)
 
 
-def preflight(api, game_id, folder, workers, reserve):
+def preflight(api, game_id, folder, workers, reserve, cpp=None):
     """Kiểm tra trước trận, chỉ gửi GET: token, kết nối, config, máy, planner. Trả về số cảnh báo."""
     warnings = 0
 
@@ -716,6 +716,25 @@ def preflight(api, game_id, folder, workers, reserve):
         report(valid and not plan.fallback and time.perf_counter()-started < 4.5,
                f'Thử lập kế hoạch ngày 1 (3 giây): {time.perf_counter()-started:.1f} giây, '
                f'hợp lệ={valid}, dự phòng={plan.fallback}.')
+    if config is not None and cpp is not None:
+        # Solver C++: binary đúng kích thước đề chạy được, lập ngày 1 trong ngân sách và kế hoạch hợp lệ.
+        binary = binary_for(config, cpp.get('bin'))
+        report(binary.exists(), f'Solver C++: {binary}')
+        if binary.exists():
+            board = Board.from_dict(config)
+            state = State.initial(board, [0]*(len(board.starts)-1)+[1])
+            started = time.perf_counter()
+            try:
+                session = CppSession(config, board, state, 3., Path(folder)/'cpp_preflight', binary=cpp.get('bin'),
+                                     threads=cpp.get('threads', 8), flags=cpp.get('flags', ()))
+                actions = session.result()
+                code = session.process.returncode
+            except Exception as error:
+                actions, code = None, f'{type(error).__name__}: {error}'
+            elapsed = time.perf_counter()-started
+            report(actions is not None and elapsed < 4.5,
+                   f'Thử solver C++ ngày 1 (3 giây, {cpp.get("threads", 8)} luồng): {elapsed:.1f} giây, '
+                   f'mã thoát {code}, kế hoạch {"hợp lệ" if actions is not None else "KHÔNG có"}.')
     print('Nhắc: cắm sạc, tắt chế độ ngủ/cập nhật Windows, không chạy việc khác trên máy trong trận.')
     print(f'Kết quả: {warnings} cảnh báo.' if warnings else 'Kết quả: sẵn sàng.')
     return warnings
@@ -793,7 +812,7 @@ def main():
         parser.error('Hậu tố ID Practice không khớp ID đội trong token/--team.')
     folder=Path(args.run_dir) if args.run_dir else ROOT/'results/live'/f"{game_id.split(':')[0]}_{team}"
     if args.preflight:
-        parser.exit(1 if preflight(api,game_id,folder,workers,args.reserve) else 0)
+        parser.exit(1 if preflight(api,game_id,folder,workers,args.reserve,cpp) else 0)
     runner=MatchRunner(api,game_id,folder,algorithm=args.algorithm,mode=args.mode,seconds=args.seconds,
         reserve=args.reserve,selection_seconds=args.selection_seconds,roles=args.roles,kinds=args.types,
         poll=args.poll,dry_run=args.dry_run,inspect=args.inspect,max_days=args.max_days,team_id=team,
