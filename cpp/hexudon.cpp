@@ -919,7 +919,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; string cacheFile; };
 
 struct MState {
     vector<AState> ag;
@@ -1215,6 +1215,50 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
 }
 
 // Thiết lập chung: vùng, đặt trước đường cho ngày ngắn, khung cặp ngày.
+// Phân vùng tốn thời gian và phụ thuộc đồng hồ, nên được lưu vào opt.cacheFile cho các lần gọi theo ngày.
+struct SetupCache { bool ok = false; vector<vector<int>> terr; vector<vector<vector<int>>> terrByDay; };
+static void writeTerr(ostream& f, const vector<vector<int>>& t) {
+    f << t.size() << "\n";
+    for (auto& v : t) { f << v.size(); for (int x : v) f << " " << x; f << "\n"; }
+}
+static bool readTerr(istream& f, vector<vector<int>>& t) {
+    size_t n;
+    if (!(f >> n) || n > 64) return false;
+    t.assign(n, {});
+    for (auto& v : t) {
+        size_t m;
+        if (!(f >> m) || m > (size_t)NS) return false;
+        v.resize(m);
+        for (auto& x : v) { f >> x; if (x < 0 || x >= NS) return false; }
+    }
+    return (bool)f;
+}
+static SetupCache loadCache(const string& path, int NP) {
+    SetupCache c;
+    if (path.empty()) return c;
+    ifstream f(path);
+    if (!f) return c;
+    string tag; int np = -1, dd = -1, ns = -1;
+    f >> tag >> np >> dd >> ns;
+    if (tag != "hexcache" || np != NP || dd != D || ns != NS) return c;
+    if (!readTerr(f, c.terr)) return c;
+    c.terrByDay.assign(D, {});
+    for (int d = 0; d < D; d++) if (!readTerr(f, c.terrByDay[d])) return c;
+    c.ok = true;
+    return c;
+}
+static void saveCache(const string& path, int NP, const vector<vector<int>>& terr, const vector<vector<vector<int>>>& byDay) {
+    if (path.empty()) return;
+    string tmp = path + ".tmp";
+    {
+        ofstream f(tmp);
+        f << "hexcache " << NP << " " << D << " " << NS << "\n";
+        writeTerr(f, terr);
+        for (int d = 0; d < D; d++) writeTerr(f, d < (int)byDay.size() ? byDay[d] : vector<vector<int>>{});
+    }
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
 static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
     Common cm;
     for (int i = 0; i < NA; i++) (kinds[i] == 0 ? cm.pIds : cm.rIds).push_back(i);
@@ -1232,9 +1276,16 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
         }
     }
     for (int i = 0; i < K; i++) if (cellT[nodeCell[i]] != ROAD) cm.hubs.push_back(i);
+    SetupCache cache = loadCache(opt.cacheFile, cm.NP);
+    bool dirty = false;
+    vector<vector<vector<int>>> cacheByDay(D);
     if (opt.terrSeed) {
-        Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
-        cm.terr = partitionSpots(t0, cm.NP, opt.seed * 31 + 7, opt.terrMs);
+        if (cache.ok && !cache.terr.empty()) cm.terr = cache.terr;
+        else {
+            Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
+            cm.terr = partitionSpots(t0, cm.NP, opt.seed * 31 + 7, opt.terrMs);
+            dirty = true;
+        }
     }
     vector<vector<uint8_t>> pairR;  // [0]=RA [1]=RB
     int pda = -1, pdb = -1;
@@ -1269,7 +1320,10 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
             if (d + 1 < D && !R[d + 1].empty())  // ngày d+1 cũng ngắn: tránh đường của nó (coi như tắc)
                 for (int c = 0; c < NC; c++) if (R[d + 1][c]) st[c] = 2;
             Tables tr; buildTables(tr, st, opt.threads);
-            auto terr = partitionSpots(tr, cm.NP, opt.seed * 131 + d, opt.terrMs);
+            vector<vector<int>> terr;
+            if (cache.ok && (int)cache.terrByDay[d].size() == cm.NP) terr = cache.terrByDay[d];
+            else { terr = partitionSpots(tr, cm.NP, opt.seed * 131 + d, opt.terrMs); dirty = true; }
+            cacheByDay[d] = terr;
             R[d].assign(NC, 0);
             int nroad = 0;
             for (auto& v : terr)
@@ -1301,6 +1355,7 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
         }
     }
 
+    if (dirty) saveCache(opt.cacheFile, cm.NP, cm.terr, cacheByDay);
     return cm;
 }
 
@@ -1545,6 +1600,7 @@ int main(int argc, char** argv) {
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
+    opt.cacheFile = arg(argc, argv, "--cache", "");
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
     if (mode == "check") {
