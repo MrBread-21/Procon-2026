@@ -92,14 +92,19 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 
 ## Ngày thi
 
-Mặc định đề xuất: **máy A = máy 10 nhân/16 luồng** (lập kế hoạch mỗi ngày), **máy B = máy 4 nhân/
-8 luồng** (khung cặp ngày ngắn). Hai máy cùng mạng LAN; trên máy A chia sẻ thư mục
-`results\live` để máy B ghi vào.
+Phân vai: **máy A = máy 4 nhân/8 luồng** (lập kế hoạch và nộp mỗi ngày), **máy B = máy 10 nhân/
+16 luồng** (khung cặp ngày ngắn). Hai máy cùng mạng LAN; trên máy A chia sẻ thư mục `results\live`
+để máy B ghi vào.
+
+Lý do (đo 24/11, `results/cpp_solver/scaling/`):
+- `day` 8 luồng so với 4 luồng chỉ thêm ~6 suất trên map dễ, D không đổi.
+- `pair_study` 8 luồng × 150 s chỉ khả thi ~1/2 số lần cho Q1, trong khi khung quyết định D trên
+  map khó (Q4: 320 có khung so với 317–318 không khung). Máy mạnh dành cho khung.
 
 **Máy A** (một client duy nhất cho đội/trận):
 
 ```powershell
-python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 15
+python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7
 ```
 
 Thư mục làm việc của solver: `results\live\<id trận>_<id đội>\cpp\` (đề, trạng thái từng ngày, log,
@@ -109,11 +114,13 @@ cache, các file khung `pair_<a>_<b>.txt`). Ngắt giữa chừng thì chạy l�
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID_TRAN --threads 8 --dest "\\MAY-A\live\<id trận>_<id đội>\cpp"
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\MAY-A\live\<id trận>_<id đội>\cpp"
 ```
 
 Máy B đợi A chọn xe, hỏi solver cặp ngày ngắn cần khung, chạy `pair_study` tới sát hạn chót (mặc định
 chừa 12 s) cho từng cặp theo hạn chót, rồi ghi `pair_<a>_<b>.txt` vào thư mục của A. Không có cặp ngày ngắn thì B dừng sớm.
+`--threads` mặc định là số luồng của máy (truyền cho `pair_study` qua biến `THREADS`; tự chạy
+`pair_study` thì phải đặt `THREADS=16`, mặc định của nó chỉ 8).
 
 Quy tắc an toàn: không reset trận chính thức; không chạy hai client nộp bài cho cùng đội/trận;
 không đọc/in token.
