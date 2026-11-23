@@ -1,0 +1,1611 @@
+// HEXUDON (Procon VN 2026) — bộ tối ưu cả trận cho chế độ 1 đội (players=1 => tất định).
+//
+// Build : clang++ -std=c++17 -O3 -march=native -pthread -o hexudon hexudon.cpp
+// Chạy  :
+//   ./hexudon kinds <problem.txt> [--day-ms 300] [--threads 12] [--maxref 2]
+//        -> mô phỏng cả trận cho MỌI cấu hình xe tiếp tế (song song), xếp hạng theo luật thắng
+//   ./hexudon solve <problem.txt> <out_plan.txt> [--kinds 0,1,0,0,0] [--day-ms 4000]
+//        [--threads 12] [--horizon 2] [--seed 1] [--restarts 1]
+//   ./hexudon check <problem.txt> <plan.txt>   -> mô phỏng chính xác 1 plan, in điểm
+//
+// Luật mô phỏng (đối chiếu với simulator đã khớp server chính thức):
+//   - di chuyển: tốn stepCost(ô đang đứng) bước, đến ô mới khi xong; xăng trừ lúc HOÀN TẤT bước đi
+//   - thứ tự mỗi step: trừ xăng -> di chuyển -> thu udon (theo số thứ tự xe) -> tiếp xăng (cùng ô) -> đếm traffic
+//   - thu udon ở mọi frame t>=1 (kết thúc ngày trên spot => sáng hôm sau được +1)
+//   - trạng thái đường: tổng "stay" 2 ngày trước so với busy*players / jammed*players
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <numeric>
+#include <queue>
+#include <random>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+using namespace std;
+
+// ============================================================ problem
+static int H, W, NC, NS, NA, FUEL, D, PLAYERS, BUSY, JAM, NBR;
+static vector<int> cellT, spotPos, spotBrand, spotStock, spotAt, agentStart, daySteps, daySecs;
+static int SEL_LIMIT = 30;
+static vector<array<int, 6>> nbr;
+static vector<uint64_t> spotBrandBit;
+static const int DY[6] = {-1, -1, 0, 1, 1, 0};
+static const int DXE[6] = {0, 1, 1, 1, 0, -1};
+static const int DXO[6] = {-1, 0, 1, 0, -1, -1};
+enum { PLAIN = 0, ROAD = 1, MOUNT = 2, POND = 3 };
+
+static inline int stepCost(int p, const vector<uint8_t>& st) {
+    int c = cellT[p];
+    if (c == PLAIN) return 2;
+    if (c == MOUNT) return 3;
+    static const int rc[3] = {1, 2, 4};
+    return rc[st[p]];
+}
+static inline int fuelCost(int p) { return cellT[p] == PLAIN ? 1 : 2; }
+
+static void readProblem(const char* path) {
+    ifstream in(path);
+    if (!in) { fprintf(stderr, "cannot open %s\n", path); exit(1); }
+    in >> H >> W;
+    NC = H * W;
+    cellT.resize(NC);
+    for (int i = 0; i < NC; i++) in >> cellT[i];
+    in >> NS;
+    spotPos.resize(NS); spotBrand.resize(NS); spotStock.resize(NS);
+    vector<int> brands;
+    for (int i = 0; i < NS; i++) { in >> spotPos[i] >> spotBrand[i] >> spotStock[i]; brands.push_back(spotBrand[i]); }
+    sort(brands.begin(), brands.end());
+    brands.erase(unique(brands.begin(), brands.end()), brands.end());
+    NBR = brands.size();
+    for (int i = 0; i < NS; i++) spotBrand[i] = lower_bound(brands.begin(), brands.end(), spotBrand[i]) - brands.begin();
+    if (NS > 64 || NBR > 64) { fprintf(stderr, "NS/NBR > 64 not supported\n"); exit(1); }
+    in >> NA;
+    agentStart.resize(NA);
+    for (int i = 0; i < NA; i++) in >> agentStart[i];
+    in >> FUEL >> D;
+    daySteps.resize(D);
+    for (int i = 0; i < D; i++) in >> daySteps[i];
+    in >> PLAYERS >> BUSY >> JAM;
+    daySecs.assign(D, 30);
+    { int x; for (int i = 0; i < D && (in >> x); i++) daySecs[i] = x; if (in >> x) SEL_LIMIT = x; }
+    spotAt.assign(NC, -1);
+    for (int i = 0; i < NS; i++) spotAt[spotPos[i]] = i;
+    spotBrandBit.resize(NS);
+    for (int i = 0; i < NS; i++) spotBrandBit[i] = 1ULL << spotBrand[i];
+    nbr.resize(NC);
+    for (int p = 0; p < NC; p++) {
+        int y = p / W, x = p % W;
+        for (int d = 0; d < 6; d++) {
+            int ny = y + DY[d], nx = x + (y % 2 == 0 ? DXE[d] : DXO[d]);
+            int q = (ny < 0 || ny >= H || nx < 0 || nx >= W) ? -1 : ny * W + nx;
+            if (q >= 0 && cellT[q] == POND) q = -1;
+            nbr[p][d] = q;
+        }
+    }
+}
+static inline uint64_t brandsOf(uint64_t spots) {
+    uint64_t b = 0;
+    while (spots) { int s = __builtin_ctzll(spots); spots &= spots - 1; b |= spotBrandBit[s]; }
+    return b;
+}
+
+// ============================================================ exact simulator
+struct AState { int kind, pos, fuel; };
+struct SimOut {
+    bool ok = false; string err;
+    vector<AState> end; vector<int> stay;
+    uint64_t brandMask = 0; int servings = 0;
+};
+static SimOut simDay(const vector<AState>& start, const vector<vector<int>>& plan, const vector<uint8_t>& st, int S) {
+    SimOut o;
+    int n = start.size();
+    if ((int)plan.size() != n) { o.err = "plan size"; return o; }
+    for (int i = 0; i < n; i++) {
+        int cur = start[i].pos, tot = 0;
+        if (plan[i].empty()) { o.err = "agent " + to_string(i) + " empty"; return o; }
+        for (int a : plan[i]) {
+            if (a > 5) { o.err = "bad cmd"; return o; }
+            if (a < 0) tot += -a;
+            else {
+                int nx = nbr[cur][a];
+                if (nx < 0) { o.err = "agent " + to_string(i) + " move into pond/outside"; return o; }
+                tot += stepCost(cur, st);
+                cur = nx;
+            }
+        }
+        if (tot != S) { o.err = "agent " + to_string(i) + " steps " + to_string(tot) + " != " + to_string(S); return o; }
+    }
+    vector<AState> a = start;
+    vector<int> ptr(n, 0), doneAt(n, -1), target(n, -1), fc(n, 0);
+    vector<int> stock = spotStock;
+    vector<uint64_t> got(n, 0);
+    o.stay.assign(NC, 0);
+    auto startAction = [&](int i, int t) {
+        if (ptr[i] >= (int)plan[i].size()) { doneAt[i] = -1; target[i] = -1; return; }
+        int x = plan[i][ptr[i]++];
+        if (x < 0) { doneAt[i] = t - x; target[i] = -1; }
+        else { target[i] = nbr[a[i].pos][x]; fc[i] = fuelCost(a[i].pos); doneAt[i] = t + stepCost(a[i].pos, st); }
+    };
+    for (int i = 0; i < n; i++) startAction(i, 0);
+    for (int t = 1; t <= S; t++) {
+        for (int i = 0; i < n; i++)
+            if (doneAt[i] == t && target[i] >= 0 && a[i].kind == 0) {
+                if (a[i].fuel < fc[i]) { o.err = "agent " + to_string(i) + " out of fuel at step " + to_string(t); return o; }
+                a[i].fuel -= fc[i];
+            }
+        for (int i = 0; i < n; i++) if (doneAt[i] == t && target[i] >= 0) a[i].pos = target[i];
+        for (int i = 0; i < n; i++) {
+            int s = spotAt[a[i].pos];
+            if (a[i].kind == 0 && s >= 0 && !(got[i] >> s & 1) && stock[s] > 0) {
+                got[i] |= 1ULL << s; stock[s]--; o.servings++; o.brandMask |= spotBrandBit[s];
+            }
+        }
+        for (int i = 0; i < n; i++)
+            if (a[i].kind == 0)
+                for (int j = 0; j < n; j++)
+                    if (a[j].kind == 1 && a[j].pos == a[i].pos) { a[i].fuel = FUEL; break; }
+        for (int i = 0; i < n; i++) if (cellT[a[i].pos] == ROAD) o.stay[a[i].pos]++;
+        if (t < S) for (int i = 0; i < n; i++) if (doneAt[i] == t) startAction(i, t);
+    }
+    o.ok = true; o.end = a;
+    return o;
+}
+static vector<uint8_t> statusFrom(const vector<int>* s1, const vector<int>* s2) {
+    vector<uint8_t> st(NC, 0);
+    for (int p = 0; p < NC; p++) {
+        if (cellT[p] != ROAD) continue;
+        int v = (s1 ? (*s1)[p] : 0) + (s2 ? (*s2)[p] : 0);
+        st[p] = v < BUSY * PLAYERS ? 0 : v < JAM * PLAYERS ? 1 : 2;
+    }
+    return st;
+}
+
+// ============================================================ routing tables
+struct SrcTab { vector<uint16_t> t, f; vector<int16_t> pred; };
+static void dijkstra(int src, const vector<uint8_t>& st, int metric, SrcTab& o, const vector<uint8_t>* ban = nullptr, int pen = 0) {
+    o.t.assign(NC, 65535); o.f.assign(NC, 65535); o.pred.assign(NC, -1);
+    vector<int64_t> key(NC, INT64_MAX);
+    vector<int> kp(NC, 0);
+    priority_queue<pair<int64_t, int>, vector<pair<int64_t, int>>, greater<pair<int64_t, int>>> pq;
+    key[src] = 0; o.t[src] = 0; o.f[src] = 0; pq.push({0, src});
+    while (!pq.empty()) {
+        auto [k, u] = pq.top(); pq.pop();
+        if (k != key[u]) continue;
+        int tu = o.t[u], fu = o.f[u], sc = stepCost(u, st), fcst = fuelCost(u);
+        for (int d = 0; d < 6; d++) {
+            int v = nbr[u][d];
+            if (v < 0) continue;
+            int tv = tu + sc, fv = fu + fcst;
+            int pv = kp[u] + (ban ? (*ban)[u] : 0);  // phạt đi trên đường đã "đặt trước" cho ngày ngắn sắp tới
+            // tie-break thứ 3: ưu tiên đi qua spot (spot = -1 trong khóa phụ)
+            int64_t kv = metric == 0 ? ((int64_t)(tv + pv) * 8192 + fv) : ((int64_t)(fv + pv) * 8192 + tv);
+            kv = kv * 4 + (spotAt[v] >= 0 ? 0 : 1);
+            if (kv < key[v]) { key[v] = kv; o.t[v] = tv; o.f[v] = fv; o.pred[v] = u; kp[v] = pv; pq.push({kv, v}); }
+        }
+    }
+}
+static vector<int> nodeCell, cellNode;
+static int K;
+struct Tables {
+    vector<uint8_t> st;
+    vector<uint16_t> T[2], Fu[2];
+    vector<uint64_t> M[2];
+    vector<uint16_t> RS[2];  // số bước nằm trên ô đường dọc đường đi (tạo traffic)
+    vector<SrcTab> src[2];
+    inline int rs(int m, int a, int b) const { return RS[m][a * K + b]; }
+    inline int t(int m, int a, int b) const { return T[m][a * K + b]; }
+    inline int f(int m, int a, int b) const { return Fu[m][a * K + b]; }
+    inline uint64_t mk(int m, int a, int b) const { return M[m][a * K + b]; }
+};
+static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, const vector<uint8_t>* ban = nullptr, int pen = 0) {
+    if (ban && ban->empty()) ban = nullptr;
+    tb.st = st;
+    for (int m = 0; m < 2; m++) {
+        tb.T[m].assign(K * K, 65535); tb.Fu[m].assign(K * K, 65535); tb.M[m].assign(K * K, 0); tb.RS[m].assign(K * K, 0);
+        tb.src[m].assign(K, SrcTab());
+    }
+    atomic<int> next(0);
+    auto work = [&]() {
+        for (;;) {
+            int job = next++;
+            if (job >= 2 * K) break;
+            int m = job / K, i = job % K;
+            dijkstra(nodeCell[i], st, m, tb.src[m][i], ban, pen);
+            const SrcTab& s = tb.src[m][i];
+            for (int j = 0; j < K; j++) {
+                int c = nodeCell[j];
+                tb.T[m][i * K + j] = s.t[c];
+                tb.Fu[m][i * K + j] = s.f[c];
+                uint64_t mk = 0; int rsum = 0;
+                for (int x = c; x != nodeCell[i] && x >= 0; x = s.pred[x]) {
+                    if (spotAt[x] >= 0) mk |= 1ULL << spotAt[x];
+                    if (x != c && cellT[x] == ROAD) rsum += stepCost(x, st);
+                }
+                tb.M[m][i * K + j] = mk;
+                tb.RS[m][i * K + j] = rsum;
+            }
+        }
+    };
+    vector<thread> th;
+    for (int i = 0; i < max(1, threads); i++) th.emplace_back(work);
+    for (auto& x : th) x.join();
+}
+static void pickNodes() {
+    // spots trước (node i = spot i), rồi vị trí xuất phát, rồi các ô "trung tâm" làm điểm hẹn
+    nodeCell.clear(); cellNode.assign(NC, -1);
+    auto add = [&](int c) { if (cellNode[c] < 0) { cellNode[c] = nodeCell.size(); nodeCell.push_back(c); } };
+    for (int i = 0; i < NS; i++) add(spotPos[i]);
+    for (int i = 0; i < NA; i++) add(agentStart[i]);
+    vector<uint8_t> smooth(NC, 0);
+    vector<vector<uint16_t>> ds(NS);
+    for (int s = 0; s < NS; s++) { SrcTab o; dijkstra(spotPos[s], smooth, 0, o); ds[s] = o.t; }
+    vector<pair<int, int>> sc;
+    for (int c = 0; c < NC; c++) {
+        if (cellT[c] == POND || cellT[c] == ROAD || spotAt[c] >= 0) continue;
+        vector<int> v(NS);
+        for (int s = 0; s < NS; s++) v[s] = ds[s][c];
+        sort(v.begin(), v.end());
+        int k = min(NS, 5), tot = 0;
+        for (int i = 0; i < k; i++) tot += v[i];
+        sc.push_back({tot + (cellT[c] == MOUNT ? 3 : 0), c});
+    }
+    sort(sc.begin(), sc.end());
+    vector<int> chosen;
+    auto hexd = [&](int a, int b) {  // khoảng cách lục giác (offset -> cube)
+        auto cube = [&](int p, int& x, int& y, int& z) { int r = p / W, q = p % W; x = q - (r - (r & 1)) / 2; z = r; y = -x - z; };
+        int ax, ay, az, bx, by, bz; cube(a, ax, ay, az); cube(b, bx, by, bz);
+        // dòng chẵn lệch phải: chuyển "even-r"
+        auto cubeE = [&](int p, int& x, int& y, int& z) { int r = p / W, q = p % W; x = q - (r + (r & 1)) / 2; z = r; y = -x - z; };
+        cubeE(a, ax, ay, az); cubeE(b, bx, by, bz);
+        return max({abs(ax - bx), abs(ay - by), abs(az - bz)});
+    };
+    for (auto& [s, c] : sc) {
+        if ((int)chosen.size() >= 16) break;
+        bool ok = true;
+        for (int x : chosen) if (hexd(x, c) < 4) { ok = false; break; }
+        if (ok) chosen.push_back(c);
+    }
+    for (int c : chosen) add(c);
+    K = nodeCell.size();
+}
+
+// ============================================================ plan model
+static const int MAXR = 8, MAXST = 6;
+struct Stop { int16_t node, leave; };
+struct DayPlan { vector<vector<int16_t>> R; vector<vector<Stop>> Q; };
+struct SV {  // vector cỡ cố định, sao chép không cấp phát bộ nhớ
+    int16_t a[MAXR]; int n = 0;
+    void push_back(int x) { a[n++] = (int16_t)x; }
+    int size() const { return n; }
+    int16_t& operator[](int i) { return a[i]; }
+    const int16_t& operator[](int i) const { return a[i]; }
+    int16_t* begin() { return a; } int16_t* end() { return a + n; }
+    const int16_t* begin() const { return a; } const int16_t* end() const { return a + n; }
+};
+struct DayStart { SV pNode, pFuel, rNode; };
+struct RefInfo {
+    int nr = 0;
+    int cnt[MAXR];
+    int node[MAXR][MAXST], arr[MAXR][MAXST], lv[MAXR][MAXST];
+    int endNode[MAXR];
+    int road[MAXR];
+};
+struct Seg { int from, to, metric, wait; };  // wait: số bước chờ tại 'to' sau khi tới (điểm hẹn)
+struct RouteRes { int endNode, endT, endF, reached, dead, road; uint64_t vis; };
+
+static void computeRef(const DayPlan& P, const DayStart& s, const Tables& tb, int S, RefInfo& ri) {
+    ri.nr = P.Q.size();
+    for (int r = 0; r < ri.nr; r++) {
+        int pos = s.rNode[r], t = 0, c = 0;
+        ri.road[r] = 0;
+        for (size_t k = 0; k < P.Q[r].size() && c < MAXST; k++) {
+            int n = P.Q[r][k].node;
+            int tt = t + tb.t(0, pos, n);
+            if (tt > S) break;
+            ri.road[r] += tb.rs(0, pos, n);
+            int lv = max<int>(P.Q[r][k].leave, tt);
+            if (lv > S) lv = S;
+            ri.node[r][c] = n; ri.arr[r][c] = tt; ri.lv[r][c] = lv; c++;
+            t = lv; pos = n;
+        }
+        if (c > 0) ri.lv[r][c - 1] = S;
+        ri.cnt[r] = c;
+        ri.endNode[r] = c ? ri.node[r][c - 1] : s.rNode[r];
+    }
+}
+
+static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, const Tables& tb, const RefInfo& ri,
+                          int endReserve, vector<Seg>* segs) {
+    const int n = min<int>(R.size(), 90);
+    int rep[96], leg[96], need[96];
+    int prev = start;
+    for (int i = 0; i < n; i++) {
+        int v = R[i];
+        if (v >= 0) { rep[i] = v; leg[i] = tb.f(1, prev, v); }
+        else {
+            int r = -v - 1, best = 1 << 29, bc = prev;
+            for (int k = 0; k < ri.cnt[r]; k++) { int x = tb.f(1, prev, ri.node[r][k]); if (x < best) { best = x; bc = ri.node[r][k]; } }
+            rep[i] = bc; leg[i] = best >= (1 << 29) ? 0 : best;
+        }
+        prev = rep[i];
+    }
+    if (n > 0) need[n - 1] = R[n - 1] < 0 ? 0 : endReserve;
+    for (int i = n - 2; i >= 0; i--) need[i] = (R[i + 1] < 0 ? 0 : need[i + 1]) + leg[i + 1];
+
+    RouteRes o;
+    int cur = start, t = 0, f = fuel;
+    o.vis = spotAt[nodeCell[start]] >= 0 ? (1ULL << spotAt[nodeCell[start]]) : 0;
+    o.reached = 0; o.dead = 0; o.road = 0;
+    for (int i = 0; i < n; i++) {
+        int v = R[i];
+        if (v >= 0) {
+            int ft = tb.t(0, cur, v), ff = tb.f(0, cur, v), lt = tb.t(1, cur, v), lf = tb.f(1, cur, v);
+            int m;
+            if (f - ff >= need[i]) m = 0;
+            else if (f >= lf) m = 1;
+            else { o.dead += n - i; break; }
+            int tt = t + (m ? lt : ft);
+            if (tt > S && m == 1 && f >= ff && t + ft <= S) { m = 0; tt = t + ft; }
+            if (tt > S) { o.dead += n - i; break; }
+            if (segs) segs->push_back({cur, v, m, 0});
+            f -= m ? lf : ff;
+            o.vis |= tb.mk(m, cur, v);
+            o.road += tb.rs(m, cur, v);
+            t = tt; cur = v; o.reached++;
+        } else {
+            int r = -v - 1, bestMM = 1 << 29, bk = -1, bm = 0, ba = 0;
+            for (int k = 0; k < ri.cnt[r]; k++) {
+                int c = ri.node[r][k], m;
+                if (f >= tb.f(0, cur, c)) m = 0;
+                else if (f >= tb.f(1, cur, c)) m = 1;
+                else continue;
+                int a = t + tb.t(m, cur, c);
+                int mm = max({a, ri.arr[r][k], 1});
+                if (mm > ri.lv[r][k] || mm > S) continue;
+                if (mm < bestMM) { bestMM = mm; bk = k; bm = m; ba = a; }
+            }
+            if (bk < 0) { o.dead++; continue; }
+            int c = ri.node[r][bk];
+            if (segs) segs->push_back({cur, c, bm, bestMM - ba});
+            o.vis |= tb.mk(bm, cur, c);
+            o.road += tb.rs(bm, cur, c);
+            t = bestMM; f = FUEL; cur = c; o.reached++;
+        }
+    }
+    o.endNode = cur; o.endT = t; o.endF = f;
+    return o;
+}
+
+// ============================================================ solver context
+struct Weights {
+    double brand = 1000, newBrand = 3000, serv = 1, spotEnd = 0.8, rescue = 120, fuelKeep = 0.004, dead = 0.02, time = 1e-4;
+    double look = 0.85;  // trọng số các ngày nhìn trước
+    int ruinPct = 7;
+    double road = 0;        // phạt mỗi bước trên đường ở ngày đứng trước ngày ngắn
+    double shortFrac = 0.85;// ngày "ngắn" = số bước < shortFrac * trung bình
+    double cover = 0;  // phạt mỗi loại ước lượng không phủ được ngày sau horizon
+};
+struct Ctx {
+    int Hh;                       // số ngày trong horizon
+    vector<int> S;                // steps từng ngày
+    vector<const Tables*> tb;     // bảng cho từng ngày
+    vector<int> reserveNum, reserveDen; // ngân sách xăng khi không có xe tiếp tế
+    bool endIsMatchEnd;           // ngày cuối horizon = ngày cuối trận
+    int nextS = 0;                // số bước của ngày ngay sau horizon
+    uint64_t matchBrands;         // loại đã có trong trận trước hôm nay
+    int NP, NR;
+    vector<int> hubs;             // node có thể làm điểm hẹn
+    vector<double> roadW;         // phạt mỗi bước nằm trên đường, theo ngày
+    vector<double> fuelW;         // thưởng xăng cuối ngày (trước ngày ngắn cố định)
+    vector<vector<int>> nearSpots;// spot gần nhau
+    Weights w;
+};
+struct DayVal { double val; int brands, serv, dead; uint64_t smask; DayStart end; int sumT; };
+
+static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, uint64_t prevBrands,
+                      vector<vector<Seg>>* segs = nullptr, RefInfo* riOut = nullptr) {
+    const Tables& tb = *C.tb[h];
+    int S = C.S[h];
+    RefInfo ri;
+    computeRef(P, s, tb, S, ri);
+    if (riOut) *riOut = ri;
+    DayVal dv;
+    dv.end = s;
+    uint64_t uni = 0;
+    int cnt[64] = {0};
+    dv.dead = 0; dv.sumT = 0;
+    int roadSum = 0;
+    for (int p = 0; p < C.NP; p++) {
+        int reserve = 0;
+        if (C.NR == 0 && C.reserveDen[h] > 0) reserve = s.pFuel[p] - (int)((long long)s.pFuel[p] * C.reserveNum[h] / C.reserveDen[h]);
+        RouteRes rr = evalRoute(P.R[p], s.pNode[p], s.pFuel[p], S, tb, ri, reserve, segs ? &(*segs)[p] : nullptr);
+        uni |= rr.vis;
+        uint64_t v = rr.vis;
+        while (v) { int b = __builtin_ctzll(v); v &= v - 1; cnt[b]++; }
+        dv.end.pNode[p] = rr.endNode; dv.end.pFuel[p] = rr.endF;
+        dv.dead += rr.dead; dv.sumT += rr.endT; roadSum += rr.road;
+    }
+    for (int r = 0; r < C.NR; r++) { dv.end.rNode[r] = ri.endNode[r]; roadSum += ri.road[r]; }
+    double fuelBonus = 0;
+    if (h < (int)C.fuelW.size() && C.fuelW[h] > 0) for (int p = 0; p < C.NP; p++) fuelBonus += C.fuelW[h] * dv.end.pFuel[p];
+    int serv = 0;
+    for (int b = 0; b < NS; b++) serv += min(cnt[b], spotStock[b]);
+    uint64_t bm = brandsOf(uni);
+    dv.brands = __builtin_popcountll(bm);
+    dv.serv = serv;
+    dv.smask = bm;
+    int nb = __builtin_popcountll(bm & ~prevBrands);
+    dv.val = C.w.brand * dv.brands + C.w.newBrand * nb + C.w.serv * serv - C.w.dead * dv.dead - C.w.time * dv.sumT - C.roadW[h] * roadSum + fuelBonus;
+    return dv;
+}
+// ước lượng số loại phủ được ngày kế tiếp: chèn rẻ nhất (theo thời gian) từ vị trí cuối ngày
+static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int S) {
+    int NP = C.NP;
+    static thread_local int route[MAXR][48];
+    int len[MAXR], tcur[MAXR];
+    uint64_t covered = 0;
+    for (int p = 0; p < NP; p++) {
+        route[p][0] = e.pNode[p]; len[p] = 1; tcur[p] = 0;
+        int sp = spotAt[nodeCell[e.pNode[p]]];
+        if (sp >= 0) covered |= 1ULL << sp;
+    }
+    uint64_t coveredB = brandsOf(covered);
+    for (;;) {
+        int best = 1 << 29, bs = -1, bp = -1, bi = -1;
+        for (int s = 0; s < NS; s++) {
+            if (coveredB & spotBrandBit[s]) continue;
+            for (int p = 0; p < NP; p++) {
+                if (len[p] >= 47) continue;
+                for (int i = 1; i <= len[p]; i++) {
+                    int a = route[p][i - 1];
+                    int dlt = tb.t(0, a, s);
+                    if (i < len[p]) { int b = route[p][i]; dlt += tb.t(0, s, b) - tb.t(0, a, b); }
+                    if (tcur[p] + dlt <= S && dlt < best) { best = dlt; bs = s; bp = p; bi = i; }
+                }
+            }
+        }
+        if (bs < 0) break;
+        for (int j = len[bp]; j > bi; j--) route[bp][j] = route[bp][j - 1];
+        route[bp][bi] = bs; len[bp]++; tcur[bp] += best;
+        coveredB |= spotBrandBit[bs];
+    }
+    return __builtin_popcountll(coveredB);
+}
+static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
+    if (C.endIsMatchEnd) return 0;
+    double v = 0;
+    if (C.w.cover > 0 && C.nextS > 0) {
+        uint64_t key = 1469598103934665603ULL;
+        for (int p = 0; p < C.NP; p++) key = (key ^ (uint64_t)e.pNode[p]) * 1099511628211ULL;
+        int est;
+        auto it = memo ? memo->find(key) : memo->end();
+        if (memo && it != memo->end()) est = it->second;
+        else { est = coverEstimate(C, e, tb, C.nextS); if (memo && memo->size() < 200000) (*memo)[key] = est; }
+        v -= C.w.cover * (NBR - est);
+    }
+    for (int p = 0; p < C.NP; p++) {
+        if (spotAt[nodeCell[e.pNode[p]]] >= 0) v += C.w.spotEnd;
+        v += C.w.fuelKeep * e.pFuel[p];
+        if (C.NR > 0) {
+            int need = 1 << 29;
+            for (int r = 0; r < C.NR; r++) need = min(need, tb.f(1, e.pNode[p], e.rNode[r]));
+            if (e.pFuel[p] < need) v -= C.w.rescue;
+        }
+    }
+    return v;
+}
+
+static atomic<long long> g_iters(0);
+struct Search {
+    const Ctx& C;
+    DayStart s0;
+    vector<DayPlan> plan;
+    vector<DayVal> cache;  // cache[h] = kết quả ngày h
+    DayPlan savedPlan; DayVal savedCache[8];
+    unordered_map<uint64_t, int> memo;
+    double total = 0;
+    mt19937_64 rng;
+    Search(const Ctx& c, const DayStart& s, uint64_t seed) : C(c), s0(s), rng(seed) {}
+    inline int rnd(int n) { return (int)(rng() % (uint64_t)n); }
+    inline double urand() { return (rng() >> 11) * (1.0 / 9007199254740992.0); }
+
+    double evalFrom(int h0) {
+        double v = 0;
+        for (int h = 0; h < h0; h++) v += (h ? C.w.look : 1.0) * cache[h].val;
+        for (int h = h0; h < C.Hh; h++) {
+            const DayStart& st = h ? cache[h - 1].end : s0;
+            uint64_t prevB = C.matchBrands;
+            for (int k = 0; k < h; k++) prevB |= cache[k].smask;
+            cache[h] = evalDay(C, h, plan[h], st, prevB);
+            v += (h ? C.w.look : 1.0) * cache[h].val;
+        }
+        v += terminalVal(C, cache[C.Hh - 1].end, *C.tb[C.Hh - 1], &memo);
+        return v;
+    }
+    double evalAll() { cache.resize(C.Hh); return total = evalFrom(0); }
+
+    // ---------- tham lam: chèn spot để phủ loại trước, rồi tăng phần ăn
+    void greedyRepair(int h, double noise) {
+        const Tables& tb = *C.tb[h];
+        for (int iter = 0; iter < 200; iter++) {
+            DayStart st = h ? cache[h - 1].end : s0;
+            RefInfo ri;
+            computeRef(plan[h], st, tb, C.S[h], ri);
+            vector<RouteRes> base(C.NP);
+            uint64_t uni = 0;
+            int cnt[64] = {0};
+            for (int p = 0; p < C.NP; p++) {
+                base[p] = evalRoute(plan[h].R[p], st.pNode[p], st.pFuel[p], C.S[h], tb, ri, 0, nullptr);
+                uni |= base[p].vis;
+                uint64_t v = base[p].vis;
+                while (v) { int b = __builtin_ctzll(v); v &= v - 1; cnt[b]++; }
+            }
+            uint64_t bm = brandsOf(uni);
+            // 1) ước lượng nhanh bằng tra bảng cho mọi (spot, xe, vị trí); 2) mô phỏng đầy đủ vài ứng viên tốt nhất
+            struct Cand { double sc; int p, i, s; };
+            static thread_local vector<Cand> cands;
+            cands.clear();
+            for (int p = 0; p < C.NP; p++) {
+                auto& R = plan[h].R[p];
+                if (R.size() >= 60) continue;
+                int n = R.size();
+                int cell[64];  // node đại diện của từng phần tử
+                for (int i = 0; i < n; i++) cell[i] = R[i] >= 0 ? R[i] : (ri.cnt[-R[i] - 1] ? ri.node[-R[i] - 1][0] : st.pNode[p]);
+                int slack = C.S[h] - base[p].endT;
+                for (int sp = 0; sp < NS; sp++) {
+                    if (base[p].vis >> sp & 1) continue;
+                    bool newBrand = !(bm & spotBrandBit[sp]);
+                    if (cnt[sp] >= spotStock[sp] && !newBrand) continue;
+                    for (int i = 0; i <= n; i++) {
+                        int a2 = i ? cell[i - 1] : st.pNode[p];
+                        int dt = tb.t(0, a2, sp);
+                        if (i < n) dt += tb.t(0, sp, cell[i]) - tb.t(0, a2, cell[i]);
+                        if (i >= base[p].reached + 1 && i < n) continue;  // sau điểm đã bị cắt
+                        if (dt > slack + 4) continue;
+                        double sc = (newBrand ? 1000.0 : 0.0) + 10.0 - dt + noise * urand() * 6;
+                        cands.push_back({sc, p, i, sp});
+                    }
+                }
+            }
+            int bp = -1, bi = -1, bs = -1;
+            if (!cands.empty()) {
+                int top = min<int>(cands.size(), 12);
+                partial_sort(cands.begin(), cands.begin() + top, cands.end(), [](const Cand& x, const Cand& y) { return x.sc > y.sc; });
+                double bestScore = -1e18;
+                for (int k = 0; k < top; k++) {
+                    auto [sc0, p, i, sp] = cands[k];
+                    auto& R = plan[h].R[p];
+                    R.insert(R.begin() + i, (int16_t)sp);
+                    RouteRes rr = evalRoute(R, st.pNode[p], st.pFuel[p], C.S[h], tb, ri, 0, nullptr);
+                    R.erase(R.begin() + i);
+                    if (!(rr.vis >> sp & 1) || rr.dead > base[p].dead) continue;
+                    if (base[p].vis & ~rr.vis) continue;
+                    uint64_t gained = rr.vis & ~base[p].vis;
+                    int gainB = __builtin_popcountll(brandsOf(gained) & ~bm);
+                    int gainS = __builtin_popcountll(gained);
+                    int dt = rr.endT - base[p].endT;
+                    int df = base[p].endF - rr.endF;
+                    double sc = gainB * 1000.0 + gainS * 10.0 - dt - 0.15 * df + noise * urand() * 6;
+                    if (sc > bestScore) { bestScore = sc; bp = p; bi = i; bs = sp; }
+                }
+            }
+            if (bp < 0) break;
+            plan[h].R[bp].insert(plan[h].R[bp].begin() + bi, (int16_t)bs);
+            // cập nhật cache ngày h để vòng sau dùng điểm xuất phát đúng của ngày sau (chỉ cần h)
+        }
+    }
+    static DayPlan reversedOf(const DayPlan& prev, const DayStart& prevStart, int NP, int NR, const DayStart& st, int S) {
+        DayPlan P;
+        P.R.assign(NP, {});
+        P.Q.assign(NR, {});
+        for (int p = 0; p < NP; p++) {
+            for (int i = (int)prev.R[p].size() - 1; i >= 0; i--) if (prev.R[p][i] >= 0) P.R[p].push_back(prev.R[p][i]);
+            int s0 = prevStart.pNode[p];
+            if (s0 < NS) {
+                bool has = false;
+                for (int v : P.R[p]) if (v == s0) has = true;
+                if (!has) P.R[p].push_back(s0);
+            }
+        }
+        for (int r = 0; r < NR; r++) P.Q[r].push_back({st.rNode[r], (int16_t)S});
+        return P;
+    }
+    void initDayReverse(int h) {
+        const DayStart& ps = h >= 2 ? cache[h - 2].end : s0;
+        plan[h] = reversedOf(plan[h - 1], ps, C.NP, C.NR, cache[h - 1].end, C.S[h]);
+        evalFrom(h);
+        greedyRepair(h, 0.0);
+    }
+    void initDay(int h) {
+        DayPlan P;
+        P.R.assign(C.NP, {});
+        P.Q.assign(C.NR, {});
+        const DayStart& st = h ? cache[h - 1].end : s0;
+        for (int r = 0; r < C.NR; r++) P.Q[r].push_back({st.rNode[r], (int16_t)C.S[h]});
+        plan[h] = P;
+        greedyRepair(h, 0.0);
+    }
+
+    // ---------- các bước lân cận
+    int pickNodeForStop(int h) {
+        int x = rnd(10);
+        if (x < 4) {  // node trong lộ trình của một xe tuần tra
+            int p = rnd(C.NP);
+            auto& R = plan[h].R[p];
+            vector<int> c;
+            for (int v : R) if (v >= 0) c.push_back(v);
+            if (!c.empty()) return c[rnd(c.size())];
+        }
+        if (x < 6) {  // vị trí đầu ngày của một xe tuần tra
+            const DayStart& st = h ? cache[h - 1].end : s0;
+            return st.pNode[rnd(C.NP)];
+        }
+        if (x < 8) return rnd(NS);
+        return C.hubs[rnd(C.hubs.size())];
+    }
+    bool mutate(int h) {
+        DayPlan& P = plan[h];
+        int NP = C.NP;
+        int mv = rnd(93 + C.w.ruinPct);
+        auto randRoute = [&]() { return rnd(NP); };
+        if (mv < 16) {  // chèn spot
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.size() >= 60) return false;
+            int s;
+            if (!R.empty() && rnd(2)) { int v = R[rnd(R.size())]; s = v >= 0 && v < NS ? C.nearSpots[v][rnd(min<int>(6, C.nearSpots[v].size()))] : rnd(NS); }
+            else s = rnd(NS);
+            R.insert(R.begin() + rnd(R.size() + 1), (int16_t)s);
+            return true;
+        } else if (mv < 27) {  // xoá
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.empty()) return false;
+            R.erase(R.begin() + rnd(R.size()));
+            return true;
+        } else if (mv < 41) {  // relocate (có thể sang xe khác)
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.empty()) return false;
+            int i = rnd(R.size()); int16_t v = R[i]; R.erase(R.begin() + i);
+            int q = rnd(3) ? randRoute() : p; auto& Q = P.R[q];
+            Q.insert(Q.begin() + rnd(Q.size() + 1), v);
+            return true;
+        } else if (mv < 50) {  // swap
+            int p = randRoute(), q = randRoute();
+            auto& A = P.R[p]; auto& B = P.R[q];
+            if (A.empty() || B.empty()) return false;
+            swap(A[rnd(A.size())], B[rnd(B.size())]);
+            return true;
+        } else if (mv < 60) {  // 2-opt
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.size() < 2) return false;
+            int i = rnd(R.size()), j = rnd(R.size());
+            if (i > j) swap(i, j);
+            if (i == j) return false;
+            reverse(R.begin() + i, R.begin() + j + 1);
+            return true;
+        } else if (mv < 66) {  // or-opt: chuyển khối 2-3 phần tử
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.size() < 3) return false;
+            int len = 2 + rnd(2); if (len > (int)R.size()) len = R.size();
+            int i = rnd(R.size() - len + 1);
+            vector<int16_t> blk(R.begin() + i, R.begin() + i + len);
+            R.erase(R.begin() + i, R.begin() + i + len);
+            if (rnd(2)) reverse(blk.begin(), blk.end());
+            int q = rnd(2) ? p : randRoute(); auto& Q = P.R[q];
+            int j = rnd(Q.size() + 1);
+            Q.insert(Q.begin() + j, blk.begin(), blk.end());
+            return true;
+        } else if (mv < 72) {  // thay spot bằng spot gần
+            int p = randRoute(); auto& R = P.R[p];
+            if (R.empty()) return false;
+            int i = rnd(R.size());
+            if (R[i] < 0 || R[i] >= NS) return false;
+            R[i] = C.nearSpots[R[i]][rnd(min<int>(8, C.nearSpots[R[i]].size()))];
+            return true;
+        } else if (mv < 80) {  // điểm hẹn tiếp xăng: chèn / xoá
+            if (C.NR == 0) return false;
+            int p = randRoute(); auto& R = P.R[p];
+            int nm = 0; for (int v : R) if (v < 0) nm++;
+            if (nm > 0 && rnd(2)) {
+                vector<int> id; for (int i = 0; i < (int)R.size(); i++) if (R[i] < 0) id.push_back(i);
+                R.erase(R.begin() + id[rnd(id.size())]);
+            } else {
+                if (nm >= 3) return false;
+                R.insert(R.begin() + rnd(R.size() + 1), (int16_t)(-1 - rnd(C.NR)));
+            }
+            return true;
+        } else if (mv < 93) {  // lịch xe tiếp tế
+            if (C.NR == 0) return false;
+            int r = rnd(C.NR); auto& Q = P.Q[r];
+            int x = rnd(4);
+            if (x == 0 || Q.empty()) {  // đổi node
+                if (Q.empty()) Q.push_back({(int16_t)pickNodeForStop(h), (int16_t)C.S[h]});
+                else Q[rnd(Q.size())].node = pickNodeForStop(h);
+            } else if (x == 1) {  // đổi giờ rời
+                int k = rnd(Q.size());
+                if (rnd(2)) Q[k].leave = rnd(C.S[h] + 1);
+                else Q[k].leave = max(0, min(C.S[h], Q[k].leave + (rnd(21) - 10)));
+            } else if (x == 2) {  // thêm điểm dừng
+                if ((int)Q.size() >= MAXST - 1) return false;
+                int k = rnd(Q.size() + 1);
+                Q.insert(Q.begin() + k, Stop{(int16_t)pickNodeForStop(h), (int16_t)rnd(C.S[h] + 1)});
+            } else {  // bỏ điểm dừng
+                if (Q.size() <= 1) return false;
+                Q.erase(Q.begin() + rnd(Q.size()));
+            }
+            return true;
+        } else {  // ruin & recreate
+            int x = rnd(3);
+            if (x == 0) {  // bỏ ngẫu nhiên vài điểm
+                int k = 2 + rnd(5);
+                for (int t = 0; t < k; t++) { int p = randRoute(); auto& R = P.R[p]; if (!R.empty()) R.erase(R.begin() + rnd(R.size())); }
+            } else if (x == 1) {  // xoá đuôi một lộ trình
+                int p = randRoute(); auto& R = P.R[p];
+                if (R.empty()) return false;
+                R.resize(rnd(R.size()));
+            } else {  // bỏ các spot trong một vùng
+                int c = rnd(NS);
+                for (int p = 0; p < NP; p++) {
+                    auto& R = P.R[p];
+                    vector<int16_t> nr;
+                    for (int v : R) {
+                        bool near = false;
+                        if (v >= 0 && v < NS) for (int j = 0; j < 5 && j < (int)C.nearSpots[c].size(); j++) if (C.nearSpots[c][j] == v) near = true;
+                        if (v == c) near = true;
+                        if (!near) nr.push_back(v);
+                    }
+                    R = nr;
+                }
+            }
+            evalFrom(h);
+            greedyRepair(h, 1.0);
+            return true;
+        }
+    }
+
+    void anneal(double ms, double T0 = 3.0, double T1 = 0.03) {
+        evalAll();
+        vector<DayPlan> best = plan;
+        double bestV = total, cur = total;
+        auto t0 = chrono::steady_clock::now();
+        long it = 0;
+        double T = T0, frac = 0;
+        while (true) {
+            if ((it & 63) == 0) {
+                frac = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() / ms;
+                if (frac >= 1) break;
+                T = T0 * pow(T1 / T0, frac);
+            }
+            it++;
+            int h = C.Hh == 1 ? 0 : (rnd(100) < 60 ? 0 : 1 + rnd(C.Hh - 1));
+            savedPlan = plan[h];
+            int nsc = C.Hh - h;
+            for (int k = 0; k < nsc; k++) savedCache[k] = cache[h + k];
+            if (!mutate(h)) { plan[h] = savedPlan; continue; }
+            double nv = evalFrom(h);
+            if (nv >= cur || urand() < exp((nv - cur) / T)) {
+                cur = nv;
+                if (nv > bestV) { bestV = nv; best = plan; }
+            } else {
+                plan[h] = savedPlan;
+                for (int k = 0; k < nsc; k++) cache[h + k] = savedCache[k];
+            }
+        }
+        plan = best;
+        evalAll();
+        g_iters += it;
+    }
+};
+
+// ============================================================ expand to commands
+static vector<int> pathCells(const Tables& tb, int m, int fromNode, int toNode) {
+    vector<int> cells;
+    const SrcTab& s = tb.src[m][fromNode];
+    int src = nodeCell[fromNode];
+    for (int x = nodeCell[toNode]; x != src; x = s.pred[x]) { if (x < 0) { fprintf(stderr, "path broken\n"); exit(2); } cells.push_back(x); }
+    cells.push_back(src);
+    reverse(cells.begin(), cells.end());
+    return cells;
+}
+static void appendPath(vector<int>& cmd, const vector<int>& cells) {
+    for (size_t i = 0; i + 1 < cells.size(); i++) {
+        int d = -1;
+        for (int k = 0; k < 6; k++) if (nbr[cells[i]][k] == cells[i + 1]) d = k;
+        if (d < 0) { fprintf(stderr, "non-adjacent\n"); exit(2); }
+        cmd.push_back(d);
+    }
+}
+static int pathTime(const vector<int>& cells, const vector<uint8_t>& st) {
+    int t = 0;
+    for (size_t i = 0; i + 1 < cells.size(); i++) t += stepCost(cells[i], st);
+    return t;
+}
+static void pushWait(vector<int>& cmd, int w) { if (w > 0) cmd.push_back(-w); }
+
+// lập lệnh cho ngày h của horizon
+static vector<vector<int>> expandDay(const Ctx& C, const DayPlan& P, const DayStart& s, const vector<int>& patrolIds,
+                                     const vector<int>& refIds, int h = 0) {
+    const Tables& tb = *C.tb[h];
+    int S = C.S[h];
+    vector<vector<Seg>> segs(C.NP);
+    RefInfo ri;
+    evalDay(C, h, P, s, C.matchBrands, &segs, &ri);
+    vector<vector<int>> cmds(NA);
+    for (int p = 0; p < C.NP; p++) {
+        vector<int>& cmd = cmds[patrolIds[p]];
+        int t = 0;
+        for (auto& g : segs[p]) {
+            auto cells = pathCells(tb, g.metric, g.from, g.to);
+            appendPath(cmd, cells);
+            t += pathTime(cells, tb.st);
+            pushWait(cmd, g.wait);
+            t += g.wait;
+        }
+        pushWait(cmd, S - t);
+        if (cmd.empty()) cmd.push_back(-S);
+    }
+    for (int r = 0; r < C.NR; r++) {
+        vector<int>& cmd = cmds[refIds[r]];
+        int pos = s.rNode[r], t = 0;
+        for (int k = 0; k < ri.cnt[r]; k++) {
+            auto cells = pathCells(tb, 0, pos, ri.node[r][k]);
+            appendPath(cmd, cells);
+            t += pathTime(cells, tb.st);
+            int lv = ri.lv[r][k];
+            pushWait(cmd, lv - t);
+            t = max(t, lv);
+            pos = ri.node[r][k];
+        }
+        pushWait(cmd, S - t);
+        if (cmd.empty()) cmd.push_back(-S);
+    }
+    return cmds;
+}
+
+// ============================================================ whole match
+struct MatchResult {
+    bool ok = true; string err;
+    int distinct = 0, D = 0, Q = 0;
+    vector<int> dayB, dayS;
+    vector<uint64_t> dayMask;
+    vector<vector<vector<int>>> cmds;  // [day][agent]
+    vector<int> kinds;
+    bool better(const MatchResult& o) const {
+        if (ok != o.ok) return ok;
+        if (distinct != o.distinct) return distinct > o.distinct;
+        if (D != o.D) return D > o.D;
+        return Q > o.Q;
+    }
+};
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; };
+
+struct MState {
+    vector<AState> ag;
+    vector<int> stay1, stay2;
+    vector<DayPlan> carry;
+    DayPlan lastPlan; DayStart lastStart; bool hasLast = false;
+    uint64_t matchB = 0;
+    int Dsum = 0, Qsum = 0;
+    vector<int> dayB, dayS;
+    vector<vector<vector<int>>> cmds;
+    double key = 0;
+    uint64_t sig = 0;
+    int predNext = -1;
+};
+
+struct Common {
+    vector<vector<int>> terr;  // vùng: dãy spot theo thứ tự đường đi
+    vector<vector<vector<int>>> terrByDay;   // vùng riêng cho từng ngày ngắn
+    vector<vector<int>> anchorByDay;         // điểm neo của từng lộ trình (ngày gieo cố định)
+    vector<char> fixedDay;                   // ngày gieo theo thứ tự cố định (không đảo chiều)
+    vector<vector<uint8_t>> banByDay;        // ô đường cần tránh ở mỗi ngày (đặt trước cho ngày ngắn)
+    const vector<uint8_t>* ban(int day) const { return day < (int)banByDay.size() && !banByDay[day].empty() ? &banByDay[day] : nullptr; }
+    vector<int> pIds, rIds;
+    int NP = 0, NR = 0;
+    vector<vector<int>> nearSpots;
+    vector<int> hubs;
+};
+
+// Tối ưu ngày d từ trạng thái ms trong dayMs mili-giây; trả về tối đa M trạng thái con (đã mô phỏng chính xác ngày d)
+// Chia spot thành P đường đi, cực tiểu đường dài nhất (SA trên hoán vị + điểm cắt), dùng bảng đường thông thoáng
+static vector<vector<int>> partitionSpots(const Tables& tb, int P, uint64_t seed, double ms) {
+    mt19937_64 rng(seed);
+    auto rnd = [&](int n) { return (int)(rng() % (uint64_t)n); };
+    vector<int> perm(NS); iota(perm.begin(), perm.end(), 0);
+    shuffle(perm.begin(), perm.end(), rng);
+    vector<int> cuts;
+    for (int i = 1; i < P; i++) cuts.push_back(i * NS / P);
+    auto cost = [&](const vector<int>& pm, const vector<int>& ct) {
+        int mx = 0, tot = 0, b = 0;
+        for (int c = 0; c <= (int)ct.size(); c++) {
+            int e = c < (int)ct.size() ? ct[c] : NS, t = 0;
+            for (int i = b; i + 1 < e; i++) t += tb.t(0, pm[i], pm[i + 1]);
+            mx = max(mx, t); tot += t; b = e;
+        }
+        return mx * 1000.0 + tot;
+    };
+    double cur = cost(perm, cuts), best = cur;
+    vector<int> bp = perm, bc = cuts;
+    auto t0 = chrono::steady_clock::now();
+    for (long it = 0;; it++) {
+        if ((it & 1023) == 0 && chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms) break;
+        double frac = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() / ms;
+        double T = 20000.0 * pow(0.0005, frac);
+        vector<int> np = perm, nc = cuts;
+        int r = rnd(10);
+        if (r < 5) { int i = rnd(NS), j = rnd(NS); if (i > j) swap(i, j); reverse(np.begin() + i, np.begin() + j + 1); }
+        else if (r < 8) { int i = rnd(NS); int v = np[i]; np.erase(np.begin() + i); np.insert(np.begin() + rnd(NS), v); }
+        else if (P > 1) {
+            int k = rnd(P - 1); nc[k] += rnd(2) ? 1 : -1;
+            bool ok = true;
+            for (int c = 0; c < P - 1; c++) if (nc[c] <= (c ? nc[c - 1] : 0) || nc[c] >= NS) ok = false;
+            if (!ok) continue;
+        }
+        double nv = cost(np, nc);
+        if (nv <= cur || exp((cur - nv) / T) > (rng() >> 11) * (1.0 / 9007199254740992.0)) {
+            perm = np; cuts = nc; cur = nv;
+            if (cur < best) { best = cur; bp = perm; bc = cuts; }
+        }
+    }
+    vector<vector<int>> out;
+    int b = 0;
+    for (int c = 0; c <= (int)bc.size(); c++) {
+        int e = c < (int)bc.size() ? bc[c] : NS;
+        out.push_back(vector<int>(bp.begin() + b, bp.begin() + e));
+        b = e;
+    }
+    fprintf(stderr, "  territories: max path %d steps\n", (int)(best / 1000));
+    return out;
+}
+// Gieo kế hoạch ngày theo vùng: ghép xe-vùng (vét cạn hoán vị), mỗi xe đi hết vùng từ đầu gần hơn
+static DayPlan territorySeedFixed(const Common& cm, int day, const DayStart& s0, const Tables& tb, int S) {
+    int P = cm.NP;
+    DayPlan Pn; Pn.R.assign(P, {}); Pn.Q.assign(cm.NR, {});
+    for (int r = 0; r < cm.NR; r++) Pn.Q[r].push_back({s0.rNode[r], (int16_t)S});
+    const auto& T = cm.terrByDay[day];
+    const auto& A = cm.anchorByDay[day];
+    if ((int)T.size() != P) return Pn;
+    vector<int> perm(P); iota(perm.begin(), perm.end(), 0);
+    vector<int> best = perm; long bc = 1L << 60;
+    do {
+        long mx = 0, sum = 0;
+        for (int p = 0; p < P; p++) { long c = tb.t(0, s0.pNode[p], A[perm[p]]); mx = max(mx, c); sum += c; }
+        long c = mx * 1000 + sum;
+        if (c < bc) { bc = c; best = perm; }
+    } while (next_permutation(perm.begin(), perm.end()));
+    for (int p = 0; p < P; p++) {
+        int k = best[p];
+        if (A[k] != T[k].front() && s0.pNode[p] != A[k]) Pn.R[p].push_back(A[k]);
+        for (int x : T[k]) Pn.R[p].push_back(x);
+    }
+    return Pn;
+}
+static DayPlan territorySeed(const Common& cm, const DayStart& s0, const Tables& tb, int S) {
+    int P = cm.NP;
+    DayPlan Pn; Pn.R.assign(P, {}); Pn.Q.assign(cm.NR, {});
+    for (int r = 0; r < cm.NR; r++) Pn.Q[r].push_back({s0.rNode[r], (int16_t)S});
+    if ((int)cm.terr.size() != P) return Pn;
+    vector<int> perm(P); iota(perm.begin(), perm.end(), 0);
+    auto endCost = [&](int p, int t) {
+        const auto& v = cm.terr[t];
+        if (v.empty()) return 0;
+        return min(tb.t(0, s0.pNode[p], v.front()), tb.t(0, s0.pNode[p], v.back()));
+    };
+    vector<int> best = perm; int bc = 1 << 30;
+    do {
+        int c = 0;
+        for (int p = 0; p < P; p++) c = max(c, endCost(p, perm[p])) ;
+        int sum = 0; for (int p = 0; p < P; p++) sum += endCost(p, perm[p]);
+        c = c * 1000 + sum;
+        if (c < bc) { bc = c; best = perm; }
+    } while (next_permutation(perm.begin(), perm.end()));
+    for (int p = 0; p < P; p++) {
+        auto v = cm.terr[best[p]];
+        if (!v.empty() && tb.t(0, s0.pNode[p], v.back()) < tb.t(0, s0.pNode[p], v.front())) reverse(v.begin(), v.end());
+        for (int x : v) Pn.R[p].push_back(x);
+    }
+    return Pn;
+}
+
+static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
+    const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
+    int NP = cm.NP, NR = cm.NR;
+    vector<MState> children;
+    vector<uint8_t> st = statusFrom(d >= 1 ? &ms.stay1 : nullptr, d >= 2 ? &ms.stay2 : nullptr);
+    Tables tb, tbNext;
+    buildTables(tb, st, opt.threads, cm.ban(d), opt.banPen);
+    Ctx C;
+    C.Hh = min(opt.horizon, D - d);
+    bool usePred = opt.predTraffic && d >= 1 && C.Hh > 1;
+    if (usePred) buildTables(tbNext, statusFrom(&ms.stay1, &ms.stay1), opt.threads, cm.ban(d + 1), opt.banPen);
+    for (int h = 0; h < C.Hh; h++) { C.S.push_back(daySteps[d + h]); C.tb.push_back(h > 0 && usePred ? &tbNext : &tb); }
+    C.reserveNum.resize(C.Hh); C.reserveDen.resize(C.Hh);
+    for (int h = 0; h < C.Hh; h++) {
+        int rem = 0;
+        for (int k = d + h; k < D; k++) rem += daySteps[k];
+        C.reserveNum[h] = daySteps[d + h];
+        C.reserveDen[h] = (d + h == D - 1) ? 0 : rem;
+    }
+    C.endIsMatchEnd = (d + C.Hh == D);
+    C.nextS = d + C.Hh < D ? daySteps[d + C.Hh] : 0;
+    {
+        double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+        C.roadW.assign(C.Hh, 0.0);
+        for (int h = 0; h < C.Hh; h++) {
+            int dd = d + h, mn = 1 << 29;
+            for (int k = dd + 1; k <= dd + 2 && k < D; k++) mn = min(mn, daySteps[k]);
+            if (mn < opt.w.shortFrac * mean && daySteps[dd] >= opt.w.shortFrac * mean) C.roadW[h] = opt.w.road;
+        }
+    }
+    C.fuelW.assign(C.Hh, 0.0);
+    for (int h = 0; h < C.Hh; h++) {
+        int nx = d + h + 1;
+        if (nx < D && nx < (int)cm.fixedDay.size() && cm.fixedDay[nx]) C.fuelW[h] = opt.fuelBefore;
+    }
+    C.matchBrands = ms.matchB;
+    C.NP = NP; C.NR = NR; C.hubs = cm.hubs; C.nearSpots = cm.nearSpots; C.w = opt.w;
+    DayStart s0;
+    for (int p : pIds) { s0.pNode.push_back(cellNode[ms.ag[p].pos]); s0.pFuel.push_back(ms.ag[p].fuel); }
+    for (int r : rIds) s0.rNode.push_back(cellNode[ms.ag[r].pos]);
+    for (auto x : s0.pNode) if (x < 0) { fprintf(stderr, "agent not on node\n"); exit(3); }
+    for (auto x : s0.rNode) if (x < 0) { fprintf(stderr, "ref not on node\n"); exit(3); }
+
+    int outer = (opt.predTraffic && C.Hh > 1) ? max(1, opt.outer) : 1;
+    vector<unique_ptr<Tables>> tbLook(C.Hh);
+    vector<DayPlan> warm;
+    vector<Search*> finals;
+    for (int it = 0; it < outer; it++) {
+        int T = max(1, opt.threads);
+        vector<Search*> ss(T, nullptr);
+        vector<thread> th;
+        for (int k = 0; k < T; k++) {
+            th.emplace_back([&, k]() {
+                Search* S = new Search(C, s0, opt.seed * 1000003ULL + d * 7919ULL + k * 104729ULL + it * 31ULL + salt * 15485863ULL);
+                DayPlan empty;
+                empty.R.assign(C.NP, {});
+                empty.Q.assign(C.NR, {});
+                S->plan.assign(C.Hh, empty);
+                S->cache.resize(C.Hh);
+                S->evalFrom(0);
+                int mode = k % 3;
+                if (it > 0 && k % 4 != 3) {
+                    S->plan = warm;
+                    S->evalAll();
+                } else {
+                    for (int h = 0; h < C.Hh; h++) {
+                        int dd = d + h;
+                        bool fixedSeed = dd < (int)cm.fixedDay.size() && cm.fixedDay[dd] && (k % 3 == 2);
+                        if (fixedSeed) {
+                            const DayStart& stH = h ? S->cache[h - 1].end : s0;
+                            S->plan[h] = territorySeedFixed(cm, dd, stH, *C.tb[h], C.S[h]);
+                            S->evalFrom(h);
+                            S->greedyRepair(h, 0.0);
+                        } else if (h == 0 && opt.terrSeed && (k % 6 == 5)) {
+                            Common cm2 = cm;
+                            if (d < (int)cm.terrByDay.size() && !cm.terrByDay[d].empty()) cm2.terr = cm.terrByDay[d];
+                            S->plan[0] = territorySeed(cm2, s0, *C.tb[0], C.S[0]);
+                            S->evalFrom(0);
+                            S->greedyRepair(0, 0.0);
+                        } else if (h == 0 && mode == 1 && ms.hasLast) {
+                            S->plan[0] = Search::reversedOf(ms.lastPlan, ms.lastStart, NP, NR, s0, C.S[0]);
+                            S->evalFrom(0);
+                            S->greedyRepair(0, 0.0);
+                        } else if (h < (int)ms.carry.size() && (mode == 0 || h > 0)) {
+                            S->plan[h] = ms.carry[h];
+                            S->evalFrom(h);
+                            S->greedyRepair(h, 0.0);
+                        } else if (h > 0 && (k / 3) % 2 == 1) {
+                            S->initDayReverse(h);
+                        } else {
+                            S->initDay(h);
+                        }
+                        S->evalFrom(h);
+                    }
+                }
+                S->anneal(dayMs / outer);
+                ss[k] = S;
+            });
+        }
+        for (auto& x : th) x.join();
+        sort(ss.begin(), ss.end(), [](Search* x, Search* y) { return x->total > y->total; });
+        int keepN = (it + 1 == outer) ? min<int>(max(1, M) * 2, T) : 1;
+        for (int k = keepN; k < T; k++) delete ss[k];
+        for (auto p : finals) delete p;
+        finals.assign(ss.begin(), ss.begin() + keepN);
+        warm = finals[0]->plan;
+        if (it + 1 < outer) {
+            vector<vector<int>> stays;
+            vector<AState> cur = ms.ag;
+            DayStart ds = s0;
+            bool okp = true;
+            for (int h = 0; h < C.Hh - 1 && okp; h++) {
+                auto cmx = expandDay(C, finals[0]->plan[h], ds, pIds, rIds, h);
+                SimOut so2 = simDay(cur, cmx, C.tb[h]->st, C.S[h]);
+                if (!so2.ok) { okp = false; break; }
+                stays.push_back(so2.stay);
+                cur = so2.end;
+                for (int p = 0; p < NP; p++) { ds.pNode[p] = cellNode[cur[pIds[p]].pos]; ds.pFuel[p] = cur[pIds[p]].fuel; }
+                for (int r = 0; r < NR; r++) ds.rNode[r] = cellNode[cur[rIds[r]].pos];
+                for (auto x : ds.pNode) if (x < 0) okp = false;
+                for (auto x : ds.rNode) if (x < 0) okp = false;
+            }
+            if (okp) {
+                for (int h = 1; h < C.Hh; h++) {
+                    const vector<int>* a2 = &stays[h - 1];
+                    const vector<int>* b2 = h >= 2 ? &stays[h - 2] : (d >= 1 ? &ms.stay1 : nullptr);
+                    tbLook[h].reset(new Tables());
+                    buildTables(*tbLook[h], statusFrom(a2, b2), opt.threads, cm.ban(d + h), opt.banPen);
+                    C.tb[h] = tbLook[h].get();
+                }
+            }
+        }
+    }
+    vector<uint64_t> seen;
+    for (Search* F : finals) {
+        if ((int)children.size() >= M) break;
+        auto cmds = expandDay(C, F->plan[0], s0, pIds, rIds);
+        SimOut so = simDay(ms.ag, cmds, st, daySteps[d]);
+        if (!so.ok) { fprintf(stderr, "  [warn] day %d candidate invalid: %s\n", d + 1, so.err.c_str()); continue; }
+        uint64_t sg = 1469598103934665603ULL;
+        for (auto& a2 : so.end) { sg = (sg ^ (uint64_t)a2.pos) * 1099511628211ULL; sg = (sg ^ (uint64_t)a2.fuel) * 1099511628211ULL; }
+        sg ^= ((uint64_t)so.servings << 40) ^ ((uint64_t)so.brandMask << 7);
+        if (find(seen.begin(), seen.end(), sg) != seen.end()) continue;
+        seen.push_back(sg);
+        MState ch = ms;
+        int b = __builtin_popcountll(so.brandMask);
+        ch.dayB.push_back(b); ch.dayS.push_back(so.servings);
+        ch.Dsum += b; ch.Qsum += so.servings;
+        ch.matchB |= so.brandMask;
+        ch.cmds.push_back(cmds);
+        ch.ag = so.end;
+        ch.stay2 = ms.stay1; ch.stay1 = so.stay;
+        ch.carry.assign(F->plan.begin() + 1, F->plan.end());
+        ch.lastPlan = F->plan[0]; ch.lastStart = s0; ch.hasLast = true;
+        ch.key = 3000.0 * __builtin_popcountll(ch.matchB) + 1000.0 * ch.Dsum + ch.Qsum + (F->total - F->cache[0].val);
+        ch.sig = sg;
+        ch.predNext = C.Hh > 1 ? F->cache[1].brands : -1;
+        children.push_back(std::move(ch));
+    }
+    for (auto p : finals) delete p;
+    return children;
+}
+
+static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt) {
+    MatchResult res;
+    res.kinds = kinds;
+    Common cm;
+    for (int i = 0; i < NA; i++) (kinds[i] == 0 ? cm.pIds : cm.rIds).push_back(i);
+    cm.NP = cm.pIds.size(); cm.NR = cm.rIds.size();
+    if (cm.NP == 0) { res.ok = false; res.err = "no patrol"; return res; }
+    cm.nearSpots.resize(NS);
+    {
+        vector<uint8_t> smooth(NC, 0);
+        for (int s = 0; s < NS; s++) {
+            SrcTab o; dijkstra(spotPos[s], smooth, 0, o);
+            vector<pair<int, int>> v;
+            for (int q = 0; q < NS; q++) if (q != s) v.push_back({o.t[spotPos[q]], q});
+            sort(v.begin(), v.end());
+            for (auto& x : v) cm.nearSpots[s].push_back(x.second);
+        }
+    }
+    for (int i = 0; i < K; i++) if (cellT[nodeCell[i]] != ROAD) cm.hubs.push_back(i);
+    if (opt.terrSeed) {
+        Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
+        cm.terr = partitionSpots(t0, cm.NP, opt.seed * 31 + 7, opt.terrMs);
+    }
+    vector<vector<uint8_t>> pairR;  // [0]=RA [1]=RB
+    int pda = -1, pdb = -1;
+    if (!opt.pairFile.empty()) {
+        ifstream pf(opt.pairFile);
+        string tag; int n;
+        pf >> tag >> pda >> pdb;
+        vector<vector<vector<int>>> AB(2);
+        for (int part = 0; part < 2; part++) {
+            pf >> tag >> n; AB[part].resize(n);
+            for (auto& v : AB[part]) { int len; pf >> len; v.resize(len); for (auto& x : v) pf >> x; }
+        }
+        pairR.assign(2, vector<uint8_t>(NC, 0));
+        for (int part = 0; part < 2; part++) { pf >> tag >> n; for (int i = 0; i < n; i++) { int c; pf >> c; pairR[part][c] = 1; } }
+        if ((int)AB[0].size() != cm.NP) { fprintf(stderr, "pair file: P mismatch\n"); exit(4); }
+        cm.terrByDay.resize(D); cm.anchorByDay.assign(D, {}); cm.fixedDay.assign(D, 0);
+        cm.terrByDay[pda] = AB[0]; cm.terrByDay[pdb] = AB[1];
+        for (auto& v : AB[0]) cm.anchorByDay[pda].push_back(v.front());
+        for (auto& v : AB[0]) cm.anchorByDay[pdb].push_back(v.back());
+        cm.fixedDay[pda] = cm.fixedDay[pdb] = 1;
+        fprintf(stderr, "  pair plan days %d-%d loaded (roads %d / %d)\n", pda + 1, pdb + 1,
+                (int)count(pairR[0].begin(), pairR[0].end(), 1), (int)count(pairR[1].begin(), pairR[1].end(), 1));
+    }
+    if (opt.reserve) {
+        double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+        vector<vector<uint8_t>> R(D);  // ô đường đặt trước cho ngày ngắn d
+        if (cm.terrByDay.size() != (size_t)D) cm.terrByDay.assign(D, {});
+        for (int d = D - 1; d >= 1; d--) {
+            if (daySteps[d] >= opt.w.shortFrac * mean) continue;
+            if (d == pda || d == pdb) continue;
+            vector<uint8_t> st(NC, 0);
+            if (d + 1 < D && !R[d + 1].empty())  // ngày d+1 cũng ngắn: tránh đường của nó (coi như tắc)
+                for (int c = 0; c < NC; c++) if (R[d + 1][c]) st[c] = 2;
+            Tables tr; buildTables(tr, st, opt.threads);
+            auto terr = partitionSpots(tr, cm.NP, opt.seed * 131 + d, opt.terrMs);
+            R[d].assign(NC, 0);
+            int nroad = 0;
+            for (auto& v : terr)
+                for (size_t i = 0; i + 1 < v.size(); i++) {
+                    const SrcTab& sx = tr.src[0][v[i]];
+                    for (int x = nodeCell[v[i + 1]]; x != nodeCell[v[i]] && x >= 0; x = sx.pred[x])
+                        if (cellT[x] == ROAD && !R[d][x]) { R[d][x] = 1; nroad++; }
+                }
+            cm.terrByDay[d] = terr;
+            fprintf(stderr, "  reserve day %d (S=%d): %d road cells\n", d + 1, daySteps[d], nroad);
+        }
+        if (pda >= 0) { R[pda] = pairR[0]; R[pdb] = pairR[1]; }
+        cm.banByDay.assign(D, {});
+        for (int x = 0; x < D; x++)
+            for (int d = x + 1; d <= x + 2 && d < D; d++)
+                if (!R[d].empty()) {
+                    if (cm.banByDay[x].empty()) cm.banByDay[x].assign(NC, 0);
+                    uint8_t pv = d == x + 1 ? opt.banPen : opt.banPenFar;
+                    for (int c = 0; c < NC; c++) if (R[d][c]) cm.banByDay[x][c] = max(cm.banByDay[x][c], pv);
+                }
+        // ngày ngắn được dùng đường của chính nó
+        for (int x = 0; x < D; x++) if (!cm.banByDay[x].empty() && !R[x].empty())
+            for (int c = 0; c < NC; c++) if (R[x][c] && !(x + 1 < D && !R[x + 1].empty() && R[x + 1][c])) cm.banByDay[x][c] = 0;
+        if (pda >= 0 && !cm.banByDay[pda].empty())  // ngày a của cặp được dùng toàn bộ đường của nó (đã tính trong pair study)
+            for (int c = 0; c < NC; c++) if (pairR[0][c]) cm.banByDay[pda][c] = 0;
+        for (int x = 0; x < D; x++) {
+            int nb = 0; for (auto v : cm.banByDay[x]) nb += v > 0;
+            if (nb) fprintf(stderr, "  ban day %d: %d road cells\n", x + 1, nb);
+        }
+    }
+
+    MState init;
+    init.ag.resize(NA);
+    for (int i = 0; i < NA; i++) init.ag[i] = {kinds[i], agentStart[i], FUEL};
+    vector<MState> beam{init};
+    int lastDay = opt.stopAfter > 0 ? min(D, opt.stopAfter) : D;
+    int B = max(1, opt.beam), M = max(1, opt.beam > 1 ? opt.cands : 1);
+
+    for (int d = 0; d < lastDay; d++) {
+        auto dayT0 = chrono::steady_clock::now();
+        auto elapsed = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - dayT0).count(); };
+        double budget = opt.contest ? (daySecs[d] - opt.margin) * 1000.0 : opt.dayMs;
+        if (opt.rbeam > 1) {
+            // ---------- beam cuốn chiếu: chỉ chốt ngày d
+            const MState& root = beam[0];
+            int depth = opt.rdepth;
+            {
+                double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+                for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < opt.w.shortFrac * mean) depth = max(depth, opt.rdepthShort);
+            }
+            int L = min(depth, D - 1 - d);
+            double p1ms = L == 0 ? budget - 300.0 : budget * opt.p1;
+            vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+            if (roots.empty()) { res.ok = false; res.err = "day " + to_string(d + 1) + ": no valid candidate"; return res; }
+            // ít ứng viên khác biệt -> sinh thêm bằng seed khác
+            for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
+                double left = budget - elapsed();
+                if (left < budget * 0.45) break;
+                auto more = expandState(cm, root, d, opt, budget * 0.2, opt.rcands, 500 + extra);
+                for (auto& m : more) {
+                    bool dup = false;
+                    for (auto& r : roots) if (r.sig == m.sig) dup = true;
+                    if (!dup) roots.push_back(std::move(m));
+                }
+            }
+            int bestRoot = 0;
+            string info;
+            DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
+            if (L > 0 && roots.size() > 1) {
+                struct Node { MState st; int root; int d1; };
+                vector<Node> nodes;
+                vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
+                for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1});
+                int expansions = roots.size() + max(0, L - 1) * opt.rbeam;
+                for (int lv = 1; lv <= L; lv++) {
+                    vector<Node> next;
+                    for (size_t ni = 0; ni < nodes.size(); ni++) {
+                        double left = budget - elapsed() - 300.0;
+                        if (left < 200) break;
+                        double per = left / max(1, expansions);
+                        expansions--;
+                        auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
+                        for (auto& c : ch) {
+                            int d1 = nodes[ni].d1;
+                            if (lv == 1) { d1plans.push_back({c.lastPlan, c.carry}); d1 = d1plans.size() - 1; }
+                            next.push_back({std::move(c), nodes[ni].root, d1});
+                        }
+                    }
+                    if (next.empty()) break;
+                    sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
+                    if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
+                    nodes = std::move(next);
+                    info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
+                }
+                bestRoot = nodes[0].root;
+                if (nodes[0].d1 >= 0) { nextWarm = d1plans[nodes[0].d1].first; nextCarry = d1plans[nodes[0].d1].second; haveNext = true; }
+            }
+            MState chosen = std::move(roots[bestRoot]);
+            if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
+                chosen.carry.clear();
+                chosen.carry.push_back(nextWarm);
+                for (auto& x : nextCarry) chosen.carry.push_back(x);
+            }
+            if (opt.verbose) {
+                fprintf(stderr, "  [%.1fs/%.0fs] day %d S=%3d brands %2d serv %3d  cum %d/%d  root %d/%zu%s fuel:", elapsed() / 1000, budget / 1000, d + 1, daySteps[d],
+                        chosen.dayB.back(), chosen.dayS.back(), chosen.Dsum, chosen.Qsum, bestRoot, roots.size(), info.c_str());
+                for (int p : cm.pIds) fprintf(stderr, " %d", chosen.ag[p].fuel);
+                fprintf(stderr, "\n");
+            }
+            beam.clear();
+            beam.push_back(std::move(chosen));
+            continue;
+        }
+        // ---------- beam thường (B=1 là chạy cuốn chiếu đơn; B>1 là beam cả trận — KHÔNG hợp lệ khi thi)
+        vector<MState> children;
+        for (size_t bi = 0; bi < beam.size(); bi++) {
+            auto ch = expandState(cm, beam[bi], d, opt, budget / beam.size(), M, bi);
+            for (auto& c : ch) children.push_back(std::move(c));
+        }
+        if (children.empty()) { res.ok = false; res.err = "day " + to_string(d + 1) + ": no valid candidate"; return res; }
+        sort(children.begin(), children.end(), [](const MState& x, const MState& y) { return x.key > y.key; });
+        beam.clear();
+        vector<uint64_t> seen;
+        for (auto& ch : children) {
+            if ((int)beam.size() >= B) break;
+            if (find(seen.begin(), seen.end(), ch.sig) != seen.end()) continue;
+            seen.push_back(ch.sig);
+            beam.push_back(std::move(ch));
+        }
+        if (opt.verbose) {
+            fprintf(stderr, "  [%.1fs/%.0fs %lldk it] day %d S=%3d beam:", elapsed() / 1000, budget / 1000, (long long)g_iters.exchange(0) / 1000, d + 1, daySteps[d]);
+            for (auto& x : beam) fprintf(stderr, " [%d/%d last %d/%d next~%d]", x.Dsum, x.Qsum, x.dayB.back(), x.dayS.back(), x.predNext);
+            fprintf(stderr, "\n");
+        }
+    }
+    MState* best = &beam[0];
+    for (auto& x : beam) {
+        int a1 = __builtin_popcountll(x.matchB), a2 = __builtin_popcountll(best->matchB);
+        if (a1 > a2 || (a1 == a2 && (x.Dsum > best->Dsum || (x.Dsum == best->Dsum && x.Qsum > best->Qsum)))) best = &x;
+    }
+    res.distinct = __builtin_popcountll(best->matchB);
+    res.D = best->Dsum; res.Q = best->Qsum;
+    res.dayB = best->dayB; res.dayS = best->dayS;
+    res.cmds = best->cmds;
+    return res;
+}
+
+// ============================================================ IO
+static void writePlan(const char* path, const MatchResult& r) {
+    ofstream out(path);
+    out << "kinds";
+    for (int k : r.kinds) out << " " << k;
+    out << "\n";
+    out << "score " << r.distinct << " " << r.D << " " << r.Q << "\n";
+    for (size_t d = 0; d < r.cmds.size(); d++) {
+        out << "day " << d + 1 << "\n";
+        for (auto& c : r.cmds[d]) {
+            for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
+            out << "\n";
+        }
+    }
+}
+static MatchResult checkPlan(const char* path) {
+    ifstream in(path);
+    string tok;
+    MatchResult r;
+    vector<int> kinds(NA);
+    in >> tok;  // kinds
+    for (int i = 0; i < NA; i++) in >> kinds[i];
+    string line;
+    getline(in, line);
+    vector<vector<vector<int>>> days;
+    while (getline(in, line)) {
+        if (line.rfind("day", 0) == 0) { days.push_back({}); continue; }
+        if (line.rfind("score", 0) == 0 || line.empty()) continue;
+        istringstream ls(line);
+        vector<int> c; int x;
+        while (ls >> x) c.push_back(x);
+        days.back().push_back(c);
+    }
+    vector<AState> ag(NA);
+    for (int i = 0; i < NA; i++) ag[i] = {kinds[i], agentStart[i], FUEL};
+    vector<int> s1, s2;
+    uint64_t mb = 0;
+    for (int d = 0; d < (int)days.size(); d++) {
+        auto st = statusFrom(d >= 1 ? &s1 : nullptr, d >= 2 ? &s2 : nullptr);
+        if (getenv("DUMP_STATUS")) {
+            ofstream f(string(getenv("DUMP_STATUS")) + "_day" + to_string(d + 1) + ".txt");
+            for (int p2 = 0; p2 < NC; p2++) f << (int)st[p2] << (p2 + 1 < NC ? ' ' : '\n');
+            for (auto& a2 : ag) f << a2.kind << " " << a2.pos << " " << a2.fuel << "\n";
+        }
+        SimOut so = simDay(ag, days[d], st, daySteps[d]);
+        if (!so.ok) { r.ok = false; r.err = "day " + to_string(d + 1) + ": " + so.err; return r; }
+        int b = __builtin_popcountll(so.brandMask);
+        r.D += b; r.Q += so.servings; mb |= so.brandMask;
+        r.dayB.push_back(b); r.dayS.push_back(so.servings); r.dayMask.push_back(so.brandMask);
+        ag = so.end; s2 = s1; s1 = so.stay;
+    }
+    r.distinct = __builtin_popcountll(mb);
+    return r;
+}
+
+static string arg(int argc, char** argv, const string& key, const string& def) {
+    for (int i = 1; i + 1 < argc; i++) if (argv[i] == key) return argv[i + 1];
+    return def;
+}
+static vector<int> parseKinds(const string& s) {
+    vector<int> k; string x; stringstream ss(s);
+    while (getline(ss, x, ',')) k.push_back(stoi(x));
+    return k;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "usage: hexudon kinds|solve|check problem.txt ...\n"); return 1; }
+    string mode = argv[1];
+    readProblem(argv[2]);
+    pickNodes();
+    int hw = thread::hardware_concurrency();
+    RunOpt opt;
+    opt.dayMs = stod(arg(argc, argv, "--day-ms", mode == "kinds" ? "300" : "3000"));
+    opt.threads = stoi(arg(argc, argv, "--threads", to_string(hw)));
+    opt.horizon = stoi(arg(argc, argv, "--horizon", "2"));
+    opt.seed = stoull(arg(argc, argv, "--seed", "1"));
+    opt.w.rescue = stod(arg(argc, argv, "--w-rescue", "120"));
+    opt.w.look = stod(arg(argc, argv, "--w-look", "0.85"));
+    opt.predTraffic = stoi(arg(argc, argv, "--pred-traffic", "1"));
+    opt.w.ruinPct = stoi(arg(argc, argv, "--ruin", "7"));
+    opt.w.cover = stod(arg(argc, argv, "--w-cover", "0"));
+    opt.w.road = stod(arg(argc, argv, "--w-road", "0"));
+    opt.w.shortFrac = stod(arg(argc, argv, "--short-frac", "0.85"));
+    opt.stopAfter = stoi(arg(argc, argv, "--days", "0"));
+    opt.beam = stoi(arg(argc, argv, "--beam", "1"));
+    opt.cands = stoi(arg(argc, argv, "--cands", "3"));
+    opt.contest = stoi(arg(argc, argv, "--contest", "0"));
+    opt.margin = stod(arg(argc, argv, "--margin", "5"));
+    opt.rbeam = stoi(arg(argc, argv, "--rbeam", "1"));
+    opt.rcands = stoi(arg(argc, argv, "--rcands", "6"));
+    opt.rdepth = stoi(arg(argc, argv, "--rdepth", "2"));
+    opt.rkeep = stoi(arg(argc, argv, "--rkeep", "2"));
+    opt.p1 = stod(arg(argc, argv, "--p1", "0.45"));
+    opt.reuse = stoi(arg(argc, argv, "--reuse", "1"));
+    opt.terrSeed = stoi(arg(argc, argv, "--terr", "1"));
+    opt.rdepthShort = stoi(arg(argc, argv, "--rdepth-short", "3"));
+    opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
+    opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
+    opt.pairFile = arg(argc, argv, "--pair", "");
+    opt.banPenFar = stoi(arg(argc, argv, "--ban-pen-far", "3"));
+    opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
+    opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
+    opt.outer = stoi(arg(argc, argv, "--outer", "3"));
+    fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
+
+    if (mode == "check") {
+        MatchResult r = checkPlan(argv[3]);
+        if (!r.ok) { printf("INVALID %s\n", r.err.c_str()); return 1; }
+        printf("distinct %d  D %d  Q %d\n", r.distinct, r.D, r.Q);
+        for (size_t d = 0; d < r.dayB.size(); d++) {
+            printf("  day %zu (S=%d): %d types, %d servings", d + 1, daySteps[d], r.dayB[d], r.dayS[d]);
+            if (r.dayB[d] < NBR) {
+                printf("  missed spots:");
+                for (int s2 = 0; s2 < NS; s2++) if (!(r.dayMask[d] & spotBrandBit[s2])) printf(" #%d(r%d,c%d)", s2, spotPos[s2] / W, spotPos[s2] % W);
+            }
+            printf("\n");
+        }
+        return 0;
+    }
+    if (mode == "kinds") {
+        int maxRef = stoi(arg(argc, argv, "--maxref", "2"));
+        int reps = stoi(arg(argc, argv, "--reps", "1"));
+        vector<vector<int>> cands;
+        for (int mask = 0; mask < (1 << NA); mask++) {
+            int c = __builtin_popcount(mask);
+            if (c > maxRef || c >= NA) continue;
+            vector<int> k(NA, 0);
+            for (int i = 0; i < NA; i++) if (mask >> i & 1) k[i] = 1;
+            cands.push_back(k);
+        }
+        struct Job { int c, rep; };
+        vector<Job> jobs;
+        for (size_t c = 0; c < cands.size(); c++) for (int r = 0; r < reps; r++) jobs.push_back({(int)c, r});
+        vector<MatchResult> out(jobs.size());
+        atomic<int> next(0);
+        int T = opt.threads;
+        vector<thread> th;
+        for (int t = 0; t < T; t++)
+            th.emplace_back([&]() {
+                for (;;) {
+                    int j = next++;
+                    if (j >= (int)jobs.size()) break;
+                    RunOpt o = opt; o.threads = 1; o.seed = opt.seed + jobs[j].rep * 17;
+                    out[j] = runMatch(cands[jobs[j].c], o);
+                }
+            });
+        for (auto& x : th) x.join();
+        // gộp theo cấu hình: lấy tốt nhất qua các lần lặp
+        vector<int> order;
+        vector<MatchResult> bestPer(cands.size());
+        vector<double> meanD(cands.size(), 0), meanQ(cands.size(), 0);
+        for (size_t j = 0; j < jobs.size(); j++) {
+            int c = jobs[j].c;
+            if (out[j].better(bestPer[c]) || bestPer[c].kinds.empty()) bestPer[c] = out[j];
+            meanD[c] += out[j].D / (double)reps; meanQ[c] += out[j].Q / (double)reps;
+        }
+        for (size_t c = 0; c < cands.size(); c++) order.push_back(c);
+        sort(order.begin(), order.end(), [&](int a, int b) {
+            if (fabs(meanD[a] - meanD[b]) > 1e-9) return meanD[a] > meanD[b];
+            return meanQ[a] > meanQ[b];
+        });
+        printf("rank  kinds       ok distinct  bestD bestQ  (mean D/Q over %d reps) <- xếp theo trung bình\n", reps);
+        for (size_t oi = 0; oi < order.size(); oi++) {
+            int c = order[oi];
+            auto& r = bestPer[c];
+            string ks;
+            for (int k : cands[c]) ks += to_string(k);
+            printf("%4d  %-10s  %d  %3d     %4d %4d   (%.1f / %.1f) %s\n", (int)oi + 1, ks.c_str(), r.ok, r.distinct, r.D, r.Q,
+                   meanD[c], meanQ[c], r.ok ? "" : r.err.c_str());
+        }
+        return 0;
+    }
+    if (mode == "bench") {
+        vector<int> kinds = parseKinds(arg(argc, argv, "--kinds", "1,0,0,0,0"));
+        int reps = stoi(arg(argc, argv, "--reps", to_string(opt.threads)));
+        vector<MatchResult> out(reps);
+        atomic<int> next(0);
+        vector<thread> th;
+        for (int t = 0; t < opt.threads; t++)
+            th.emplace_back([&]() {
+                for (;;) {
+                    int j = next++;
+                    if (j >= reps) break;
+                    RunOpt o = opt; o.threads = 1; o.seed = opt.seed + j * 7777;
+                    out[j] = runMatch(kinds, o);
+                }
+            });
+        for (auto& x : th) x.join();
+        double mD = 0, mQ = 0; int bD = 0, bQ = 0, bad = 0;
+        for (auto& r : out) {
+            if (!r.ok) { bad++; continue; }
+            mD += r.D; mQ += r.Q;
+            if (r.D > bD || (r.D == bD && r.Q > bQ)) { bD = r.D; bQ = r.Q; }
+        }
+        int n = reps - bad;
+        printf("bench reps %d invalid %d  mean D %.2f Q %.1f  best %d/%d  | D:", reps, bad, mD / max(1, n), mQ / max(1, n), bD, bQ);
+        for (auto& r : out) printf(" %d", r.D);
+        printf("\n");
+        return 0;
+    }
+    if (mode == "solve") {
+        vector<int> kinds;
+        string ks = arg(argc, argv, "--kinds", "");
+        if (ks.empty()) { kinds.assign(NA, 0); kinds[0] = 1; }
+        else kinds = parseKinds(ks);
+        int restarts = stoi(arg(argc, argv, "--restarts", "1"));
+        opt.verbose = true;
+        MatchResult best;
+        for (int r = 0; r < restarts; r++) {
+            RunOpt o = opt; o.seed = opt.seed + r * 101;
+            fprintf(stderr, "restart %d seed %llu\n", r, (unsigned long long)o.seed);
+            MatchResult m = runMatch(kinds, o);
+            fprintf(stderr, "  => ok %d distinct %d D %d Q %d %s\n", m.ok, m.distinct, m.D, m.Q, m.err.c_str());
+            if (best.kinds.empty() || m.better(best)) best = m;
+        }
+        writePlan(argv[3], best);
+        printf("best: distinct %d D %d Q %d\n", best.distinct, best.D, best.Q);
+        return 0;
+    }
+    return 1;
+}
