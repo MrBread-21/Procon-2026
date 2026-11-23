@@ -1746,7 +1746,8 @@ int main(int argc, char** argv) {
 
     if (mode == "day") {
         // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [--warm f] [cờ beam]
-        // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh. Lỗi -> mã thoát khác 0, không ghi file.
+        // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh, "stay p:c p:c ..."
+        // (lượt đứng trên ô đường của đội mình hôm nay: đưa vào stay1 của ngày mai). Lỗi -> mã thoát khác 0, không ghi file.
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
         string warmFile = arg(argc, argv, "--warm", "");
         opt.verbose = true;
@@ -1789,6 +1790,9 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
                 out << "\n";
             }
+            out << "stay";
+            for (int p = 0; p < NC; p++) if (so.stay[p] > 0) out << " " << p << ":" << so.stay[p];
+            out << "\n";
         }
         remove(argv[4]);
         rename(tmp.c_str(), argv[4]);
