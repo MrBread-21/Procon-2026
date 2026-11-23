@@ -1833,9 +1833,10 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    if (mode == "kinds") {
+    if (mode == "kinds" || mode == "pick") {
+        // pick: như kinds nhưng tự chia ngân sách --budget-ms cho mọi lượt mô phỏng và in dòng "best k0,k1,..."
         int maxRef = stoi(arg(argc, argv, "--maxref", "2"));
-        int reps = stoi(arg(argc, argv, "--reps", "1"));
+        int reps = stoi(arg(argc, argv, "--reps", mode == "pick" ? "2" : "1"));
         vector<vector<int>> cands;
         for (int mask = 0; mask < (1 << NA); mask++) {
             int c = __builtin_popcount(mask);
@@ -1847,6 +1848,16 @@ int main(int argc, char** argv) {
         struct Job { int c, rep; };
         vector<Job> jobs;
         for (size_t c = 0; c < cands.size(); c++) for (int r = 0; r < reps; r++) jobs.push_back({(int)c, r});
+        if (mode == "pick") {
+            double budgetMs = stod(arg(argc, argv, "--budget-ms", "20000"));
+            double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
+            int rounds = (jobs.size() + max(1, opt.threads) - 1) / max(1, opt.threads);
+            double perMatch = max(200.0, (budgetMs - used - 500.0) / max(1, rounds));
+            opt.terrMs = min(1500.0, 0.15 * perMatch);
+            opt.dayMs = max(20.0, (perMatch * 0.8 - opt.terrMs) / D);
+            opt.rbeam = 1; opt.beam = 1; opt.reserve = false; opt.autoMode = false; opt.cacheFile = "";
+            fprintf(stderr, "pick: %zu jobs, %d rounds, %.0f ms/match, day %.0f ms\n", jobs.size(), rounds, perMatch, opt.dayMs);
+        }
         vector<MatchResult> out(jobs.size());
         atomic<int> next(0);
         int T = opt.threads;
@@ -1864,14 +1875,16 @@ int main(int argc, char** argv) {
         // gộp theo cấu hình: lấy tốt nhất qua các lần lặp
         vector<int> order;
         vector<MatchResult> bestPer(cands.size());
-        vector<double> meanD(cands.size(), 0), meanQ(cands.size(), 0);
+        vector<double> meanU(cands.size(), 0), meanD(cands.size(), 0), meanQ(cands.size(), 0);
         for (size_t j = 0; j < jobs.size(); j++) {
             int c = jobs[j].c;
             if (out[j].better(bestPer[c]) || bestPer[c].kinds.empty()) bestPer[c] = out[j];
-            meanD[c] += out[j].D / (double)reps; meanQ[c] += out[j].Q / (double)reps;
+            if (!out[j].ok) continue;  // lượt lỗi tính 0 điểm
+            meanU[c] += out[j].distinct / (double)reps; meanD[c] += out[j].D / (double)reps; meanQ[c] += out[j].Q / (double)reps;
         }
         for (size_t c = 0; c < cands.size(); c++) order.push_back(c);
-        sort(order.begin(), order.end(), [&](int a, int b) {
+        sort(order.begin(), order.end(), [&](int a, int b) {  // đúng thứ tự xếp hạng: loại toàn trận, D, Q
+            if (fabs(meanU[a] - meanU[b]) > 1e-9) return meanU[a] > meanU[b];
             if (fabs(meanD[a] - meanD[b]) > 1e-9) return meanD[a] > meanD[b];
             return meanQ[a] > meanQ[b];
         });
@@ -1883,6 +1896,11 @@ int main(int argc, char** argv) {
             for (int k : cands[c]) ks += to_string(k);
             printf("%4d  %-10s  %d  %3d     %4d %4d   (%.1f / %.1f) %s\n", (int)oi + 1, ks.c_str(), r.ok, r.distinct, r.D, r.Q,
                    meanD[c], meanQ[c], r.ok ? "" : r.err.c_str());
+        }
+        if (!order.empty()) {
+            printf("best ");
+            for (int i = 0; i < NA; i++) printf("%s%d", i ? "," : "", cands[order[0]][i]);
+            printf("\n");
         }
         return 0;
     }
