@@ -1395,10 +1395,12 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     double p1ms = L == 0 ? budget - 300.0 : budget * opt.p1;
     vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
     if (roots.empty()) { okOut = false; return root; }
+    // phần vượt mức cố định của mỗi lần mở rộng (dựng bảng, mô phỏng): đo được thì trừ khi chia ngân sách
+    double ovh = max(0.0, elapsed() - p1ms);
     // ít ứng viên khác biệt -> sinh thêm bằng seed khác
     for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
         double left = budget - elapsed();
-        if (left < budget * 0.45) break;
+        if (left < budget * 0.45 + ovh) break;
         auto more = expandState(cm, root, d, opt, budget * 0.2, opt.rcands, 500 + extra);
         for (auto& m : more) {
             bool dup = false;
@@ -1418,11 +1420,13 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         for (int lv = 1; lv <= L; lv++) {
             vector<Node> next;
             for (size_t ni = 0; ni < nodes.size(); ni++) {
-                double left = budget - elapsed() - 300.0;
-                if (left < 200) break;
-                double per = left / max(1, expansions);
+                double left = budget - elapsed() - 150.0;
+                double per = left / max(1, expansions) - ovh;
+                if (per < 50) break;
                 expansions--;
+                double t0 = elapsed();
                 auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
+                ovh = max(ovh, elapsed() - t0 - per);
                 for (auto& c : ch) {
                     int d1 = nodes[ni].d1;
                     if (lv == 1) { d1plans.push_back({c.lastPlan, c.carry}); d1 = d1plans.size() - 1; }
