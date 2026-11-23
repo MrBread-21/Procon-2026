@@ -919,7 +919,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; string cacheFile; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; bool autoMode = false; string cacheFile; };
 
 struct MState {
     vector<AState> ag;
@@ -1214,7 +1214,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     return children;
 }
 
-// Thiết lập chung: vùng, đặt trước đường cho ngày ngắn, khung cặp ngày.
+// Thiết lập chung: vùng, đặt trước đường cho ngày ngắn, khung cặp ngày, tự chọn khó/dễ (--auto).
 // Phân vùng tốn thời gian và phụ thuộc đồng hồ, nên được lưu vào opt.cacheFile cho các lần gọi theo ngày.
 struct SetupCache { bool ok = false; vector<vector<int>> terr; vector<vector<vector<int>>> terrByDay; };
 static void writeTerr(ostream& f, const vector<vector<int>>& t) {
@@ -1308,6 +1308,13 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
         cm.fixedDay[pda] = cm.fixedDay[pdb] = 1;
         fprintf(stderr, "  pair plan days %d-%d loaded (roads %d / %d)\n", pda + 1, pdb + 1,
                 (int)count(pairR[0].begin(), pairR[0].end(), 1), (int)count(pairR[1].begin(), pairR[1].end(), 1));
+    }
+    if (opt.autoMode) {
+        // Đo ở 25 s/ngày (Q1, Q4) và bench 36 map ở 2 s/ngày: đặt trước đường chỉ có lợi khi có khung cặp ngày
+        // ngắn (Q4 +2–3 D); không có khung thì cấu hình dễ (horizon 1, không đặt trước) ngang D và hơn Q.
+        opt.reserve = pda >= 0;
+        opt.horizon = opt.reserve ? 2 : 1;
+        fprintf(stderr, "  auto: %s\n", opt.reserve ? "HARD (có khung cặp ngày)" : "easy");
     }
     if (opt.reserve) {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
@@ -1600,6 +1607,7 @@ int main(int argc, char** argv) {
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
+    opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
