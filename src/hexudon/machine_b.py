@@ -71,8 +71,14 @@ def main():
     if not pairs:
         print("Không có cặp ngày ngắn cần khung; máy B rảnh.", flush=True)
         return
-    a, b, deadline, patrols = min(pairs, key=lambda p: p[2])
+    # Cặp có hạn chót sớm nhất mà vẫn còn đủ thời gian (≥ 60 s) cho pair_study; cặp hạn quá sớm thì bỏ.
     state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
+    usable = [p for p in sorted(pairs, key=lambda p: p[2])
+              if seconds_until_day(state, config, p[2]) - args.margin >= 60]
+    if not usable:
+        print(f"Các cặp {pairs} đều quá hạn cho pair_study; máy B rảnh.", flush=True)
+        return
+    a, b, deadline, patrols = usable[0]
     budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
     print(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}, chạy pair_study {budget:.0f} s "
           f"với {args.threads} luồng.", flush=True)
