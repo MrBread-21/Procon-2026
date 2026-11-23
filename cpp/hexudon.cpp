@@ -1299,17 +1299,38 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
     vector<vector<uint8_t>> pairR;  // [0]=RA [1]=RB
     int pda = -1, pdb = -1;
     if (!opt.pairFile.empty()) {
+        // khung cặp ngày ngắn từ pair_study; file thiếu/hỏng/không khớp thì bỏ qua (dùng đặt trước đường tuần tự)
         ifstream pf(opt.pairFile);
-        string tag; int n;
-        pf >> tag >> pda >> pdb;
+        string tag; int n = 0;
+        bool good = (bool)pf;
+        if (good) { pf >> tag >> pda >> pdb; good = pf && tag == "days" && pda >= 1 && pdb == pda + 1 && pdb < D; }
         vector<vector<vector<int>>> AB(2);
-        for (int part = 0; part < 2; part++) {
-            pf >> tag >> n; AB[part].resize(n);
-            for (auto& v : AB[part]) { int len; pf >> len; v.resize(len); for (auto& x : v) pf >> x; }
+        vector<vector<uint8_t>> RR(2, vector<uint8_t>(NC, 0));
+        for (int part = 0; part < 2 && good; part++) {
+            pf >> tag >> n;
+            if (!pf || n != cm.NP) { good = false; break; }
+            AB[part].resize(n);
+            for (auto& v : AB[part]) {
+                int len; pf >> len;
+                if (!pf || len <= 0 || len > NS) { good = false; break; }
+                v.resize(len);
+                for (auto& x : v) { pf >> x; if (!pf || x < 0 || x >= NS) good = false; }
+            }
         }
-        pairR.assign(2, vector<uint8_t>(NC, 0));
-        for (int part = 0; part < 2; part++) { pf >> tag >> n; for (int i = 0; i < n; i++) { int c; pf >> c; pairR[part][c] = 1; } }
-        if ((int)AB[0].size() != cm.NP) { fprintf(stderr, "pair file: P mismatch\n"); exit(4); }
+        for (int part = 0; part < 2 && good; part++) {
+            pf >> tag >> n;
+            if (!pf || n < 0) { good = false; break; }
+            for (int i = 0; i < n; i++) { int c; pf >> c; if (!pf || c < 0 || c >= NC) { good = false; break; } RR[part][c] = 1; }
+        }
+        if (!good) { fprintf(stderr, "  pair file %s missing/invalid: ignored\n", opt.pairFile.c_str()); pda = pdb = -1; }
+        else pairR = RR;
+    }
+    if (pda >= 0) {
+        vector<vector<vector<int>>> AB(2);
+        {   // đọc lại phần lộ trình (đã kiểm ở trên)
+            ifstream pf(opt.pairFile); string tag; int n, a, b; pf >> tag >> a >> b;
+            for (int part = 0; part < 2; part++) { pf >> tag >> n; AB[part].resize(n); for (auto& v : AB[part]) { int len; pf >> len; v.resize(len); for (auto& x : v) pf >> x; } }
+        }
         cm.terrByDay.resize(D); cm.anchorByDay.assign(D, {}); cm.fixedDay.assign(D, 0);
         cm.terrByDay[pda] = AB[0]; cm.terrByDay[pdb] = AB[1];
         for (auto& v : AB[0]) cm.anchorByDay[pda].push_back(v.front());
