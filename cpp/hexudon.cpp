@@ -1214,13 +1214,12 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     return children;
 }
 
-static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt) {
-    MatchResult res;
-    res.kinds = kinds;
+// Thiết lập chung: vùng, đặt trước đường cho ngày ngắn, khung cặp ngày.
+static Common setupCommon(const vector<int>& kinds, RunOpt& opt) {
     Common cm;
     for (int i = 0; i < NA; i++) (kinds[i] == 0 ? cm.pIds : cm.rIds).push_back(i);
     cm.NP = cm.pIds.size(); cm.NR = cm.rIds.size();
-    if (cm.NP == 0) { res.ok = false; res.err = "no patrol"; return res; }
+    if (cm.NP == 0) return cm;
     cm.nearSpots.resize(NS);
     {
         vector<uint8_t> smooth(NC, 0);
@@ -1302,6 +1301,94 @@ static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt) {
         }
     }
 
+    return cm;
+}
+
+// Lập kế hoạch đúng một ngày d từ trạng thái root bằng beam cuốn chiếu (chỉ chốt ngày d).
+static MState planDay(const Common& cm, const MState& root, int d, const RunOpt& opt, double budget, bool& okOut) {
+    okOut = true;
+    auto dayT0 = chrono::steady_clock::now();
+    auto elapsed = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - dayT0).count(); };
+    if (opt.rbeam <= 1) {
+        auto ch = expandState(cm, root, d, opt, budget, 1, 0);
+        if (ch.empty()) { okOut = false; return root; }
+        return std::move(ch[0]);
+    }
+    // ---------- beam cuốn chiếu: chỉ chốt ngày d
+    int depth = opt.rdepth;
+    {
+        double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+        for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < opt.w.shortFrac * mean) depth = max(depth, opt.rdepthShort);
+    }
+    int L = min(depth, D - 1 - d);
+    double p1ms = L == 0 ? budget - 300.0 : budget * opt.p1;
+    vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+    if (roots.empty()) { okOut = false; return root; }
+    // ít ứng viên khác biệt -> sinh thêm bằng seed khác
+    for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
+        double left = budget - elapsed();
+        if (left < budget * 0.45) break;
+        auto more = expandState(cm, root, d, opt, budget * 0.2, opt.rcands, 500 + extra);
+        for (auto& m : more) {
+            bool dup = false;
+            for (auto& r : roots) if (r.sig == m.sig) dup = true;
+            if (!dup) roots.push_back(std::move(m));
+        }
+    }
+    int bestRoot = 0;
+    string info;
+    DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
+    if (L > 0 && roots.size() > 1) {
+        struct Node { MState st; int root; int d1; };
+        vector<Node> nodes;
+        vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
+        for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1});
+        int expansions = roots.size() + max(0, L - 1) * opt.rbeam;
+        for (int lv = 1; lv <= L; lv++) {
+            vector<Node> next;
+            for (size_t ni = 0; ni < nodes.size(); ni++) {
+                double left = budget - elapsed() - 300.0;
+                if (left < 200) break;
+                double per = left / max(1, expansions);
+                expansions--;
+                auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
+                for (auto& c : ch) {
+                    int d1 = nodes[ni].d1;
+                    if (lv == 1) { d1plans.push_back({c.lastPlan, c.carry}); d1 = d1plans.size() - 1; }
+                    next.push_back({std::move(c), nodes[ni].root, d1});
+                }
+            }
+            if (next.empty()) break;
+            sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
+            if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
+            nodes = std::move(next);
+            info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
+        }
+        bestRoot = nodes[0].root;
+        if (nodes[0].d1 >= 0) { nextWarm = d1plans[nodes[0].d1].first; nextCarry = d1plans[nodes[0].d1].second; haveNext = true; }
+    }
+    MState chosen = std::move(roots[bestRoot]);
+    if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
+        chosen.carry.clear();
+        chosen.carry.push_back(nextWarm);
+        for (auto& x : nextCarry) chosen.carry.push_back(x);
+    }
+    if (opt.verbose) {
+        fprintf(stderr, "  [%.1fs/%.0fs] day %d S=%3d brands %2d serv %3d  cum %d/%d  root %d/%zu%s fuel:", elapsed() / 1000, budget / 1000, d + 1, daySteps[d],
+                chosen.dayB.back(), chosen.dayS.back(), chosen.Dsum, chosen.Qsum, bestRoot, roots.size(), info.c_str());
+        for (int p : cm.pIds) fprintf(stderr, " %d", chosen.ag[p].fuel);
+        fprintf(stderr, "\n");
+    }
+    return chosen;
+}
+
+static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt0) {
+    MatchResult res;
+    res.kinds = kinds;
+    RunOpt opt = opt0;
+    Common cm = setupCommon(kinds, opt);
+    if (cm.NP == 0) { res.ok = false; res.err = "no patrol"; return res; }
+
     MState init;
     init.ag.resize(NA);
     for (int i = 0; i < NA; i++) init.ag[i] = {kinds[i], agentStart[i], FUEL};
@@ -1314,72 +1401,9 @@ static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt) {
         auto elapsed = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - dayT0).count(); };
         double budget = opt.contest ? (daySecs[d] - opt.margin) * 1000.0 : opt.dayMs;
         if (opt.rbeam > 1) {
-            // ---------- beam cuốn chiếu: chỉ chốt ngày d
-            const MState& root = beam[0];
-            int depth = opt.rdepth;
-            {
-                double mean = 0; for (int x : daySteps) mean += x; mean /= D;
-                for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < opt.w.shortFrac * mean) depth = max(depth, opt.rdepthShort);
-            }
-            int L = min(depth, D - 1 - d);
-            double p1ms = L == 0 ? budget - 300.0 : budget * opt.p1;
-            vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
-            if (roots.empty()) { res.ok = false; res.err = "day " + to_string(d + 1) + ": no valid candidate"; return res; }
-            // ít ứng viên khác biệt -> sinh thêm bằng seed khác
-            for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
-                double left = budget - elapsed();
-                if (left < budget * 0.45) break;
-                auto more = expandState(cm, root, d, opt, budget * 0.2, opt.rcands, 500 + extra);
-                for (auto& m : more) {
-                    bool dup = false;
-                    for (auto& r : roots) if (r.sig == m.sig) dup = true;
-                    if (!dup) roots.push_back(std::move(m));
-                }
-            }
-            int bestRoot = 0;
-            string info;
-            DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
-            if (L > 0 && roots.size() > 1) {
-                struct Node { MState st; int root; int d1; };
-                vector<Node> nodes;
-                vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
-                for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1});
-                int expansions = roots.size() + max(0, L - 1) * opt.rbeam;
-                for (int lv = 1; lv <= L; lv++) {
-                    vector<Node> next;
-                    for (size_t ni = 0; ni < nodes.size(); ni++) {
-                        double left = budget - elapsed() - 300.0;
-                        if (left < 200) break;
-                        double per = left / max(1, expansions);
-                        expansions--;
-                        auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
-                        for (auto& c : ch) {
-                            int d1 = nodes[ni].d1;
-                            if (lv == 1) { d1plans.push_back({c.lastPlan, c.carry}); d1 = d1plans.size() - 1; }
-                            next.push_back({std::move(c), nodes[ni].root, d1});
-                        }
-                    }
-                    if (next.empty()) break;
-                    sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
-                    if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
-                    nodes = std::move(next);
-                    info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
-                }
-                bestRoot = nodes[0].root;
-                if (nodes[0].d1 >= 0) { nextWarm = d1plans[nodes[0].d1].first; nextCarry = d1plans[nodes[0].d1].second; haveNext = true; }
-            }
-            MState chosen = std::move(roots[bestRoot]);
-            if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
-                chosen.carry.clear();
-                chosen.carry.push_back(nextWarm);
-                for (auto& x : nextCarry) chosen.carry.push_back(x);
-            }
-            if (opt.verbose) {
-                fprintf(stderr, "  [%.1fs/%.0fs] day %d S=%3d brands %2d serv %3d  cum %d/%d  root %d/%zu%s fuel:", elapsed() / 1000, budget / 1000, d + 1, daySteps[d],
-                        chosen.dayB.back(), chosen.dayS.back(), chosen.Dsum, chosen.Qsum, bestRoot, roots.size(), info.c_str());
-                for (int p : cm.pIds) fprintf(stderr, " %d", chosen.ag[p].fuel);
-                fprintf(stderr, "\n");
-            }
+            bool ok = true;
+            MState chosen = planDay(cm, beam[0], d, opt, budget, ok);
+            if (!ok) { res.ok = false; res.err = "day " + to_string(d + 1) + ": no valid candidate"; return res; }
             beam.clear();
             beam.push_back(std::move(chosen));
             continue;
