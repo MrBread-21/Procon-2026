@@ -1296,53 +1296,61 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
             dirty = true;
         }
     }
-    vector<vector<uint8_t>> pairR;  // [0]=RA [1]=RB
-    int pda = -1, pdb = -1;
-    if (!opt.pairFile.empty()) {
-        // khung cặp ngày ngắn từ pair_study; file thiếu/hỏng/không khớp thì bỏ qua (dùng đặt trước đường tuần tự)
-        ifstream pf(opt.pairFile);
-        string tag; int n = 0;
-        bool good = (bool)pf;
-        if (good) { pf >> tag >> pda >> pdb; good = pf && tag == "days" && pda >= 1 && pdb == pda + 1 && pdb < D; }
-        vector<vector<vector<int>>> AB(2);
-        vector<vector<uint8_t>> RR(2, vector<uint8_t>(NC, 0));
-        for (int part = 0; part < 2 && good; part++) {
-            pf >> tag >> n;
-            if (!pf || n != cm.NP) { good = false; break; }
-            AB[part].resize(n);
-            for (auto& v : AB[part]) {
-                int len; pf >> len;
-                if (!pf || len <= 0 || len > NS) { good = false; break; }
-                v.resize(len);
-                for (auto& x : v) { pf >> x; if (!pf || x < 0 || x >= NS) good = false; }
+    // Khung cặp ngày ngắn từ pair_study (--pair/--pair-wait: một hoặc nhiều file, cách nhau dấu phẩy).
+    // File thiếu/hỏng/không khớp/chồng ngày với khung khác thì bỏ qua (ngày đó dùng đặt trước đường tuần tự).
+    struct PairFrame { int a, b; vector<vector<int>> A, B; vector<uint8_t> RA, RB; };
+    vector<PairFrame> frames;
+    vector<char> inPair(D, 0);
+    {
+        stringstream list(opt.pairFile);
+        string path;
+        while (getline(list, path, ',')) {
+            if (path.empty()) continue;
+            ifstream pf(path);
+            PairFrame fr;
+            string tag; int n = 0;
+            bool good = (bool)pf;
+            if (good) { pf >> tag >> fr.a >> fr.b; good = pf && tag == "days" && fr.a >= 1 && fr.b == fr.a + 1 && fr.b < D; }
+            if (good && (inPair[fr.a] || inPair[fr.b])) good = false;
+            for (int part = 0; part < 2 && good; part++) {
+                auto& V = part ? fr.B : fr.A;
+                pf >> tag >> n;
+                if (!pf || n != cm.NP) { good = false; break; }
+                V.resize(n);
+                for (auto& v : V) {
+                    int len; pf >> len;
+                    if (!pf || len <= 0 || len > NS) { good = false; break; }
+                    v.resize(len);
+                    for (auto& x : v) { pf >> x; if (!pf || x < 0 || x >= NS) good = false; }
+                }
             }
+            fr.RA.assign(NC, 0); fr.RB.assign(NC, 0);
+            for (int part = 0; part < 2 && good; part++) {
+                auto& R = part ? fr.RB : fr.RA;
+                pf >> tag >> n;
+                if (!pf || n < 0) { good = false; break; }
+                for (int i = 0; i < n; i++) { int c; pf >> c; if (!pf || c < 0 || c >= NC) { good = false; break; } R[c] = 1; }
+            }
+            if (!good) { fprintf(stderr, "  pair file %s missing/invalid: ignored\n", path.c_str()); continue; }
+            inPair[fr.a] = inPair[fr.b] = 1;
+            frames.push_back(std::move(fr));
         }
-        for (int part = 0; part < 2 && good; part++) {
-            pf >> tag >> n;
-            if (!pf || n < 0) { good = false; break; }
-            for (int i = 0; i < n; i++) { int c; pf >> c; if (!pf || c < 0 || c >= NC) { good = false; break; } RR[part][c] = 1; }
-        }
-        if (!good) { fprintf(stderr, "  pair file %s missing/invalid: ignored\n", opt.pairFile.c_str()); pda = pdb = -1; }
-        else pairR = RR;
     }
-    if (pda >= 0) {
-        vector<vector<vector<int>>> AB(2);
-        {   // đọc lại phần lộ trình (đã kiểm ở trên)
-            ifstream pf(opt.pairFile); string tag; int n, a, b; pf >> tag >> a >> b;
-            for (int part = 0; part < 2; part++) { pf >> tag >> n; AB[part].resize(n); for (auto& v : AB[part]) { int len; pf >> len; v.resize(len); for (auto& x : v) pf >> x; } }
-        }
+    if (!frames.empty()) {
         cm.terrByDay.resize(D); cm.anchorByDay.assign(D, {}); cm.fixedDay.assign(D, 0);
-        cm.terrByDay[pda] = AB[0]; cm.terrByDay[pdb] = AB[1];
-        for (auto& v : AB[0]) cm.anchorByDay[pda].push_back(v.front());
-        for (auto& v : AB[0]) cm.anchorByDay[pdb].push_back(v.back());
-        cm.fixedDay[pda] = cm.fixedDay[pdb] = 1;
-        fprintf(stderr, "  pair plan days %d-%d loaded (roads %d / %d)\n", pda + 1, pdb + 1,
-                (int)count(pairR[0].begin(), pairR[0].end(), 1), (int)count(pairR[1].begin(), pairR[1].end(), 1));
+        for (auto& fr : frames) {
+            cm.terrByDay[fr.a] = fr.A; cm.terrByDay[fr.b] = fr.B;
+            for (auto& v : fr.A) cm.anchorByDay[fr.a].push_back(v.front());
+            for (auto& v : fr.A) cm.anchorByDay[fr.b].push_back(v.back());
+            cm.fixedDay[fr.a] = cm.fixedDay[fr.b] = 1;
+            fprintf(stderr, "  pair plan days %d-%d loaded (roads %d / %d)\n", fr.a + 1, fr.b + 1,
+                    (int)count(fr.RA.begin(), fr.RA.end(), 1), (int)count(fr.RB.begin(), fr.RB.end(), 1));
+        }
     }
     if (opt.autoMode) {
         // Đo ở 25 s/ngày (Q1, Q4) và bench 36 map ở 2 s/ngày: đặt trước đường chỉ có lợi khi có khung cặp ngày
         // ngắn (Q4 +2–3 D); không có khung thì cấu hình dễ (horizon 1, không đặt trước) ngang D và hơn Q.
-        opt.reserve = pda >= 0;
+        opt.reserve = !frames.empty();
         opt.horizon = opt.reserve ? 2 : 1;
         fprintf(stderr, "  auto: %s\n", opt.reserve ? "HARD (có khung cặp ngày)" : "easy");
     }
@@ -1350,9 +1358,11 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
         vector<vector<uint8_t>> R(D);  // ô đường đặt trước cho ngày ngắn d
         if (cm.terrByDay.size() != (size_t)D) cm.terrByDay.assign(D, {});
+        // đường của khung đánh dấu trước: ngày ngắn ngay trước khung (chuỗi 3 ngày ngắn) sẽ tránh chúng
+        for (auto& fr : frames) { R[fr.a] = fr.RA; R[fr.b] = fr.RB; }
         for (int d = D - 1; d >= max(1, fromDay); d--) {
             if (daySteps[d] >= opt.w.shortFrac * mean) continue;
-            if (d == pda || d == pdb) continue;
+            if (inPair[d]) continue;
             vector<uint8_t> st(NC, 0);
             if (d + 1 < D && !R[d + 1].empty())  // ngày d+1 cũng ngắn: tránh đường của nó (coi như tắc)
                 for (int c = 0; c < NC; c++) if (R[d + 1][c]) st[c] = 2;
@@ -1372,7 +1382,6 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
             cm.terrByDay[d] = terr;
             fprintf(stderr, "  reserve day %d (S=%d): %d road cells\n", d + 1, daySteps[d], nroad);
         }
-        if (pda >= 0) { R[pda] = pairR[0]; R[pdb] = pairR[1]; }
         cm.banByDay.assign(D, {});
         for (int x = 0; x < D; x++)
             for (int d = x + 1; d <= x + 2 && d < D; d++)
@@ -1384,8 +1393,9 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         // ngày ngắn được dùng đường của chính nó
         for (int x = 0; x < D; x++) if (!cm.banByDay[x].empty() && !R[x].empty())
             for (int c = 0; c < NC; c++) if (R[x][c] && !(x + 1 < D && !R[x + 1].empty() && R[x + 1][c])) cm.banByDay[x][c] = 0;
-        if (pda >= 0 && !cm.banByDay[pda].empty())  // ngày a của cặp được dùng toàn bộ đường của nó (đã tính trong pair study)
-            for (int c = 0; c < NC; c++) if (pairR[0][c]) cm.banByDay[pda][c] = 0;
+        for (auto& fr : frames)  // ngày a của cặp được dùng toàn bộ đường của nó (đã tính trong pair study)
+            if (!cm.banByDay[fr.a].empty())
+                for (int c = 0; c < NC; c++) if (fr.RA[c]) cm.banByDay[fr.a][c] = 0;
         for (int x = 0; x < D; x++) {
             int nb = 0; for (auto v : cm.banByDay[x]) nb += v > 0;
             if (nb) fprintf(stderr, "  ban day %d: %d road cells\n", x + 1, nb);
@@ -1818,7 +1828,9 @@ int main(int argc, char** argv) {
         opt.verbose = true;
         {   // --pair-wait f: khung cặp ngày ngắn do máy B gửi sang; có file (hợp lệ) thì nạp ở lần gọi này
             string pw = arg(argc, argv, "--pair-wait", "");
-            if (!pw.empty()) { ifstream t(pw); if (t) opt.pairFile = pw; }
+            stringstream list(pw); string f, have;
+            while (getline(list, f, ',')) { ifstream t(f); if (!f.empty() && t) have += (have.empty() ? "" : ",") + f; }
+            if (!have.empty()) opt.pairFile = have;
         }
         int d = din.d;
         vector<int> s1(NC, 0), s2(NC, 0);
