@@ -75,6 +75,49 @@ def simulate_rollout(config, kinds, seconds, look, seed):
     return {"score": list(state.score()), "kinds": kinds, "seed": seed, "days": days}
 
 
+def simulate_beam(config, kinds, seconds, look, seed, width, weights=None):
+    """Như simulate_rollout nhưng giữ `width` trạng thái khác nhau mỗi ngày (beam) thay vì một.
+
+    Mỗi trạng thái thử mọi mức phạt đường; cả nhóm phương án được xếp theo điểm sau ngày hôm sau
+    (rồi điểm hôm nay), giữ `width` trạng thái đầu không trùng (điểm, vị trí xe). Offline 06/11,
+    2+1 giây: width 3 hơn simulate_rollout khoảng 12 suất ở Q01 (627/624 so với 609-617) và Q03
+    (685/689 so với 663-678), tốn gấp width lần thời gian.
+    """
+    board = Board.from_dict(config)
+    weights = weights or ROAD_WEIGHTS
+    beam = [(State.initial(board, kinds), [])]
+    for day, steps in enumerate(board.day_steps):
+        pool = []
+        for index, (state, days) in enumerate(beam):
+            for weights_ in weights:
+                # Seed khác nhau theo nhánh để các nhánh không lặp lại cùng một kế hoạch.
+                actions = plan_day(board, state, steps, "tour", seconds, seed=seed + 31 * index,
+                                   road_weights=weights_).actions
+                checked = simulate_day(board, state, actions, steps)
+                if not checked.valid:
+                    continue
+                value = checked.state.score()
+                if day + 1 < len(board.day_steps) and look > 0:
+                    following = board.day_steps[day + 1]
+                    tomorrow = plan_day(board, checked.state, following, "tour", look, seed=seed).actions
+                    after = simulate_day(board, checked.state, tomorrow, following)
+                    value = after.state.score() if after.valid else value
+                pool.append((value, checked.state.score(), checked.state, days + [actions]))
+        if not pool:
+            return None
+        pool.sort(key=lambda item: item[:2], reverse=True)
+        beam, seen = [], set()
+        for value, score, state, days in pool:
+            key = value, score, tuple(a.pos for a in state.agents)
+            if key not in seen:
+                seen.add(key)
+                beam.append((state, days))
+            if len(beam) == width:
+                break
+    state, days = max(beam, key=lambda item: item[0].score())
+    return {"score": list(state.score()), "kinds": kinds, "seed": seed, "days": days}
+
+
 def search(config, runs, seconds, cores, look=0.0):
     """Chia đều số lượt cho mọi đội hình một xe tiếp tế, chạy song song, trả lượt tốt nhất."""
     count = len(config["agents"])
