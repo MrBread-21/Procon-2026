@@ -678,7 +678,7 @@ def road_penalties(board, state, weights):
     return penalty
 
 
-def plan_tour(board, state, steps, seconds=2.0, alpha=1.0, seed=0, road_weights=None):
+def plan_tour(board, state, steps, seconds=2.0, alpha=1.0, seed=0, road_weights=None, penalty=None):
     started = time.perf_counter()
     deadline = started + max(0.0, seconds)
     first_deadline = started + max(seconds, 0.5)
@@ -686,7 +686,8 @@ def plan_tour(board, state, steps, seconds=2.0, alpha=1.0, seed=0, road_weights=
     supplies = [i for i, a in enumerate(state.agents) if a.kind == 1]
     allowance = allowances(board, state, steps, alpha)
     following = board.day_steps[state.day + 1] if state.day + 1 < len(board.day_steps) else None
-    penalty = road_penalties(board, state, road_weights) if road_weights and any(road_weights) else None
+    if penalty is None:
+        penalty = road_penalties(board, state, road_weights) if road_weights and any(road_weights) else None
     base = DayProblem(board, state, steps, [], allowance, following, penalty=penalty)
     options = [[]]
     for car in supplies:
