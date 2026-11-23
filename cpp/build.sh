@@ -6,7 +6,9 @@
 set -e
 cd "$(dirname "$0")"
 ARCH="${ARCH:-native}"
-FLAGS="-std=c++17 -O3 -march=$ARCH -pthread -static"
+# -Wa,-muse-unaligned-vector-move: Windows chỉ căn stack 16 byte, còn GCC với AVX (-march=native) ghi
+# vmovdqa 32 byte lên stack nên crash ngẫu nhiên (GCC bug 54412). Đổi mọi lệnh vector căn lề thành không căn lề.
+FLAGS="-std=c++17 -O3 -march=$ARCH -pthread -static -Wa,-muse-unaligned-vector-move"
 g++ $FLAGS -o hexudon.exe hexudon.cpp
 g++ $FLAGS -o pair_study.exe pair_study.cpp
 echo "built hexudon.exe pair_study.exe (-march=$ARCH)"

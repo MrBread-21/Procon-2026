@@ -11,6 +11,8 @@ ARCH=x86-64-v3 bash cpp/build.sh     # bản chạy được trên máy khác c�
 
 Trên Windows bắt buộc build `-static`. Nếu không, chương trình nạp `libstdc++` của Git và hỏng heap ngẫu nhiên.
 
+Trên Windows cũng bắt buộc có `-Wa,-muse-unaligned-vector-move` (đã có trong build.sh). Windows chỉ căn stack 16 byte, còn GCC build với AVX lại ghi lệnh `vmovdqa` 32 byte lên stack, nên chương trình crash ngẫu nhiên (lỗi đã biết của GCC, bug 54412).
+
 `hexudon.exe` xử lý tối đa 64 spot và 64 loại. Bản đồ lớn hơn dùng `hexudon_big.exe`, tối đa 256. Bản thường gặp bản đồ lớn sẽ thoát với mã 5.
 
 ## Đề
