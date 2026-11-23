@@ -1620,6 +1620,69 @@ static void estimateOthers(int d, const vector<uint8_t>& st, const vector<int>& 
         OTHER[p] = (v - own + nd / 2) / nd;
     }
 }
+// File warm: kế hoạch các ngày sau từ lần gọi trước, để khởi động tìm kiếm (chỉ dùng khi trạng thái khớp dự đoán).
+static void writeDayPlanCells(ostream& f, const DayPlan& P) {
+    f << "plan " << P.R.size() << " " << P.Q.size() << "\n";
+    for (auto& R : P.R) { f << R.size(); for (int v : R) f << " " << v; f << "\n"; }
+    for (auto& Q : P.Q) { f << Q.size(); for (auto& s : Q) f << " " << nodeCell[s.node] << " " << s.leave; f << "\n"; }
+}
+static bool readDayPlanCells(istream& f, DayPlan& P, int NP, int NR) {
+    string tag; size_t np, nr;
+    if (!(f >> tag >> np >> nr) || tag != "plan" || (int)np != NP || (int)nr != NR) return false;
+    P.R.assign(np, {}); P.Q.assign(nr, {});
+    for (auto& R : P.R) {
+        size_t n; f >> n; if (!f || n > (size_t)MAXROUTE) return false;
+        for (size_t i = 0; i < n; i++) { int v; f >> v; if (v >= NS || v < -NR) return false; R.push_back((int16_t)v); }
+    }
+    for (auto& Q : P.Q) {
+        size_t n; f >> n; if (!f || n > (size_t)MAXST) return false;
+        for (size_t i = 0; i < n; i++) {
+            int c, lv; f >> c >> lv;
+            if (c < 0 || c >= NC) return false;
+            if (cellNode[c] >= 0) Q.push_back({(int16_t)cellNode[c], (int16_t)lv});
+        }
+    }
+    return (bool)f;
+}
+static void saveWarm(const string& path, int d, const MState& ms, const Common& cm) {
+    if (path.empty()) return;
+    string tmp = path + ".tmp";
+    {
+        ofstream f(tmp);
+        f << "hexwarm " << d << " " << NA << " " << cm.NP << " " << cm.NR << "\n";
+        for (auto& a : ms.ag) f << a.pos << " " << a.fuel << "\n";
+        f << ms.carry.size() << "\n";
+        for (auto& P : ms.carry) writeDayPlanCells(f, P);
+        writeDayPlanCells(f, ms.lastPlan);
+        for (int i = 0; i < (int)ms.lastStart.pNode.size(); i++) f << nodeCell[ms.lastStart.pNode[i]] << " " << ms.lastStart.pFuel[i] << " ";
+        for (int i = 0; i < (int)ms.lastStart.rNode.size(); i++) f << nodeCell[ms.lastStart.rNode[i]] << " ";
+        f << "\n";
+    }
+    remove(path.c_str());
+    rename(tmp.c_str(), path.c_str());
+}
+static bool loadWarm(const string& path, int d, MState& ms, const Common& cm) {
+    if (path.empty()) return false;
+    ifstream f(path);
+    if (!f) return false;
+    string tag; int wd, na, np, nr;
+    if (!(f >> tag >> wd >> na >> np >> nr) || tag != "hexwarm" || wd != d - 1 || na != NA || np != cm.NP || nr != cm.NR) return false;
+    for (int i = 0; i < NA; i++) {
+        int p, fu; f >> p >> fu;
+        if (!f || p != ms.ag[i].pos || (ms.ag[i].kind == 0 && fu != ms.ag[i].fuel)) return false;  // máy chủ khác dự đoán
+    }
+    size_t nc; f >> nc;
+    if (!f || nc > 8) return false;
+    vector<DayPlan> carry(nc);
+    for (auto& P : carry) if (!readDayPlanCells(f, P, np, nr)) return false;
+    DayPlan last;
+    if (!readDayPlanCells(f, last, np, nr)) return false;
+    DayStart ls;
+    for (int i = 0; i < np; i++) { int c, fu; f >> c >> fu; if (!f || c < 0 || c >= NC || cellNode[c] < 0) return false; ls.pNode.push_back(cellNode[c]); ls.pFuel.push_back(fu); }
+    for (int i = 0; i < nr; i++) { int c; f >> c; if (!f || c < 0 || c >= NC || cellNode[c] < 0) return false; ls.rNode.push_back(cellNode[c]); }
+    ms.carry = carry; ms.lastPlan = last; ms.lastStart = ls; ms.hasLast = true;
+    return true;
+}
 
 static string arg(int argc, char** argv, const string& key, const string& def) {
     for (int i = 1; i + 1 < argc; i++) if (argv[i] == key) return argv[i + 1];
@@ -1638,7 +1701,7 @@ int main(int argc, char** argv) {
     readProblem(argv[2]);
     DayInput din;
     if (mode == "day") {
-        if (argc < 5) { fprintf(stderr, "usage: hexudon day problem.txt state.txt out.txt [--budget-ms N] [--cache f]\n"); return 1; }
+        if (argc < 5) { fprintf(stderr, "usage: hexudon day problem.txt state.txt out.txt [--budget-ms N] [--warm f] [--cache f]\n"); return 1; }
         din = readDayInput(argv[3]);
         extraNodeCells = din.pos;
     }
@@ -1682,9 +1745,10 @@ int main(int argc, char** argv) {
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
 
     if (mode == "day") {
-        // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [cờ beam]
+        // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [--warm f] [cờ beam]
         // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh. Lỗi -> mã thoát khác 0, không ghi file.
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
+        string warmFile = arg(argc, argv, "--warm", "");
         opt.verbose = true;
         int d = din.d;
         vector<int> s1(NC, 0), s2(NC, 0);
@@ -1705,14 +1769,16 @@ int main(int argc, char** argv) {
             auto it = lower_bound(brandIds.begin(), brandIds.end(), b);
             if (it != brandIds.end() && *it == b) root.matchB.set(it - brandIds.begin());
         }
+        bool warm = loadWarm(warmFile, d, root, cm);
         double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
         double planMs = max(300.0, budgetMs - used - 400.0);
-        fprintf(stderr, "day %d: setup %.0f ms, plan %.0f ms, others %s\n", d + 1, used, planMs, OTHER.empty() ? "no" : "est");
+        fprintf(stderr, "day %d: setup %.0f ms, plan %.0f ms, warm %d, others %s\n", d + 1, used, planMs, (int)warm, OTHER.empty() ? "no" : "est");
         bool ok = true;
         MState chosen = planDay(cm, root, d, opt, planMs, ok);
         if (!ok || chosen.cmds.empty()) { fprintf(stderr, "day %d: no valid plan\n", d + 1); return 3; }
         SimOut so = simDay(root.ag, chosen.cmds.back(), st, daySteps[d]);  // kiểm tra lại bằng mô phỏng chính xác
         if (!so.ok) { fprintf(stderr, "day %d: plan invalid: %s\n", d + 1, so.err.c_str()); return 4; }
+        saveWarm(warmFile, d, chosen, cm);
         string tmp = string(argv[4]) + ".tmp";
         {
             ofstream out(tmp);
