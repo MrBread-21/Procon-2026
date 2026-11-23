@@ -1,0 +1,81 @@
+# Solver C++ HEXUDON
+
+Solver gốc của đội 62 (xem `THUAT_TOAN.md` ở thư mục gốc), thêm chế độ lập kế hoạch theo ngày cho trận nhiều đội.
+
+## Build
+
+```bash
+bash cpp/build.sh                    # hexudon.exe, hexudon_big.exe, pair_study.exe, tối ưu cho CPU máy đang build
+ARCH=x86-64-v3 bash cpp/build.sh     # bản chạy được trên máy khác có AVX2
+```
+
+Trên Windows bắt buộc build `-static`. Nếu không, chương trình nạp `libstdc++` của Git và hỏng heap ngẫu nhiên.
+
+`hexudon.exe` xử lý tối đa 64 spot và 64 loại. Bản đồ lớn hơn dùng `hexudon_big.exe`, tối đa 256. Bản thường gặp bản đồ lớn sẽ thoát với mã 5.
+
+## Đề
+
+Đề ở dạng text: `python cpp/prep.py config.json > problem.txt`, hoặc dùng `cpp_bridge.problem_text`.
+
+## Các chế độ
+
+| Chế độ | Lệnh | Dùng khi |
+|---|---|---|
+| `pick` | `pick problem.txt --budget-ms 20000 --threads T` | Chọn xe trong cửa sổ chọn xe. Dòng cuối là `best 0,0,1,0,0`. |
+| `pairs` | `pairs problem.txt --kinds K` | Liệt kê cặp ngày ngắn liền nhau: `pair a b deadline P` (chỉ số từ 0) hoặc `none`. |
+| `prep` | `prep problem.txt --kinds K --cache C --auto 1` | Dựng cache phân vùng ngay sau khi chọn xe. |
+| `day` | `day problem.txt state.txt out.txt --budget-ms N --threads T --auto 1 --cache C --warm W --pair-wait P --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2` | Lập kế hoạch cho đúng ngày hiện tại từ trạng thái máy chủ. |
+| `solve` | `solve problem.txt plan.txt --kinds K --contest 1 --rbeam 3 ...` | Mô phỏng cả trận một đội offline. Practice là tất định. |
+| `check` | `check problem.txt plan.txt` | Chấm lại plan bằng simulator chính xác. |
+
+### File trạng thái của `day`
+
+```
+day <d>                 # chỉ số từ 0
+kinds <k0> <k1> ...
+agent <pos> <fuel>      # mỗi xe một dòng, theo thứ tự xe
+brands <b...>           # id loại gốc đã phục vụ trong trận
+traffic <n>             # n dòng "<pos> <status>" cho hôm nay
+stay1 <n>               # n dòng "<pos> <count>": lượt đứng trên ô đường của đội mình ngày d-1
+stay2 <n>               # như trên cho ngày d-2
+```
+
+### File ra của `day`
+
+File ra gồm:
+
+- dòng `kinds ...`;
+- dòng `score <loại hôm nay> <phần hôm nay>`;
+- mỗi xe một dòng lệnh;
+- dòng `stay p:c ...`, là số lượt đứng trên ô đường của đội mình hôm nay.
+
+Kế hoạch được mô phỏng lại trước khi ghi. Chương trình ghi ra file `.tmp` rồi đổi tên. Khi lỗi, chương trình thoát với mã khác 0 và không ghi file.
+
+### Khi có nhiều đội
+
+Trạng thái đường hôm nay lấy đúng giá trị máy chủ trả về. Với các ngày nhìn trước, lượt đứng của đội khác được ước lượng từ trạng thái đường trừ phần của đội mình:
+
+- ô thông: lấy cận dưới;
+- ô đông: lấy giữa khoảng;
+- ô tắc: lấy cận dưới.
+
+### Chế độ khó và dễ (`--auto 1`)
+
+Cấu hình khó gồm đặt trước đường (`--reserve 1`) và `--horizon 2`. Chương trình chỉ dùng cấu hình khó khi đã nạp được khung cặp ngày ngắn qua `--pair` hoặc `--pair-wait`. Còn lại, chương trình dùng cấu hình dễ: `--horizon 1`, không đặt trước đường.
+
+Ở 25 s/ngày, kết quả đo như sau:
+
+| Câu | Cấu hình khó | Cấu hình dễ |
+|---|---|---|
+| Q4 | 320, có khung cặp ngày | 317–318 |
+| Q1 | 312–313, không có khung, Q kém hơn | 312 |
+
+### Khung cặp ngày ngắn bằng hai máy
+
+Máy B chạy:
+
+```
+pair_study problem.txt P a b <giây> 1 <file>
+```
+
+Máy B cần chép file kết quả sang máy A trước đầu ngày `deadline`. Máy A truyền file đó qua `--pair-wait`.
