@@ -229,7 +229,7 @@ static void dijkstra(int src, const vector<uint8_t>& st, int metric, SrcTab& o, 
         }
     }
 }
-static vector<int> nodeCell, cellNode;
+static vector<int> nodeCell, cellNode, extraNodeCells;
 static int K;
 struct Tables {
     vector<uint8_t> st;
@@ -311,6 +311,7 @@ static void pickNodes() {
         if (ok) chosen.push_back(c);
     }
     for (int c : chosen) add(c);
+    for (int c : extraNodeCells) if (c >= 0 && c < NC && cellT[c] != POND) add(c);  // vị trí xe hiện tại (chế độ day), thêm cuối để chỉ số cũ không đổi
     K = nodeCell.size();
 }
 
