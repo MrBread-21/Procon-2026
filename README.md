@@ -75,7 +75,14 @@ ARCH=x86-64-v3 bash cpp/build.sh       # chạy được trên mọi máy có AV
 Tạo `cpp/hexudon.exe`, `cpp/hexudon_big.exe` (đề tới 256 điểm/loại; client tự chọn khi đề > 64
 điểm) và `cpp/pair_study.exe`. **Bắt buộc `-static` trên Windows**: không có thì chương trình nạp
 `libstdc++`/`libwinpthread` của Git for Windows và hỏng heap ngẫu nhiên giữa trận (lỗi `c0000374`).
-Mã nguồn đã có bản vá `thread_local` cho MinGW. File `.exe` không đưa vào Git: **mỗi máy tự build**.
+Mã nguồn đã có bản vá `thread_local` cho MinGW. File `.exe` không đưa vào Git: **mỗi máy tự build**,
+và chỉ bằng `cpp/build.sh`. Script có cờ `-Wa,-muse-unaligned-vector-move`, vì Windows chỉ căn stack
+16 byte, còn GCC với AVX lại sinh lệnh đòi căn 32 byte, gây crash ngẫu nhiên ở bất kỳ hàm nào. Sau khi
+build, kiểm tra bằng lệnh sau, kết quả phải là `0`:
+
+```bash
+objdump -d cpp/hexudon.exe | grep -cE 'vmovdqa|vmovaps'
+```
 
 Token đặt trong `.env` (không commit, không in ra log). Kiểm tra trước trận, chỉ gửi GET:
 
