@@ -17,10 +17,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-import os
 import subprocess
-from hexudon.cpp_bridge import (CppSession, DEFAULT_FLAGS, binary_for, pair_name, pick_kinds, prepare,  # noqa: E402
-                                short_pairs, write_problem)
+from hexudon.cpp_bridge import (CppSession, DEFAULT_FLAGS, binary_for, pair_env, pair_name, pick_kinds,  # noqa: E402
+                                prepare, short_pairs, write_problem)
 from hexudon.machine_b import peer_day  # noqa: E402
 from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
@@ -40,7 +39,7 @@ def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
         secs = seconds if FULL_PAIR else min(seconds, 30 + 30 * deadline)
         out = folder / pair_name(a, b)
         proc = subprocess.run([pair_bin, str(problem), str(patrols), str(a), str(b), str(secs), "1", str(out)],
-                              capture_output=True, text=True, env=dict(os.environ, THREADS=str(threads)),
+                              capture_output=True, text=True, env=pair_env(cfg, patrols, threads),
                               timeout=secs + 60)
         if "KHÔNG" in proc.stdout and out.exists():
             out.unlink()

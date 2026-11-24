@@ -59,6 +59,13 @@ def pair_name(a, b):
     return f"pair_{a}_{b}.txt"
 
 
+def pair_env(config, patrols, threads):
+    """Biến môi trường cho pair_study: số luồng, ràng buộc xăng hai ngày theo bình của đề (FUELCAP) và số xe
+    được tiếp xăng qua đêm = số xe tiếp tế (EXEMPT1). Không có ràng buộc này, khung có thể cần >100 xăng/xe."""
+    supply = max(0, len(config["agents"]) - patrols)
+    return dict(os.environ, THREADS=str(threads), FUELCAP=str(config["fuelLimits"]), EXEMPT1=str(supply))
+
+
 def pair_files(folder):
     """Các file khung đã có trong thư mục (máy B ghi .tmp rồi đổi tên nên không đọc phải file dở)."""
     folder = Path(folder)
@@ -204,7 +211,6 @@ class PairWorker(threading.Thread):
         self.process = None
 
     def run(self):
-        import os
         problem = write_problem(self.config, self.folder)
         pairs = sorted(short_pairs(self.config, self.kinds, self.folder, binary=self.binary), key=lambda p: p[2])
         if not pairs:
@@ -221,7 +227,7 @@ class PairWorker(threading.Thread):
                 self.process = subprocess.Popen([str(self.pair_binary), str(problem), str(patrols), str(a), str(b),
                                                  str(int(budget)), "1", str(out)], stdout=log,
                                                 stderr=subprocess.STDOUT,
-                                                env=dict(os.environ, THREADS=str(self.threads)))
+                                                env=pair_env(self.config, patrols, self.threads))
                 try:
                     self.process.wait(timeout=budget + 20)
                 except subprocess.TimeoutExpired:

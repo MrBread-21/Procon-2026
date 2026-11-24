@@ -29,8 +29,8 @@ import sys
 import threading
 import time
 
-from .cpp_bridge import (DEFAULT_FLAGS, ROOT, binary_for, pair_files, pair_name, peer_name, short_pairs,
-                         state_digest, write_problem)
+from .cpp_bridge import (DEFAULT_FLAGS, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
+                         short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
 
 
@@ -61,7 +61,6 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
 
     Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó). `busy` bật khi pair_study chạy.
     """
-    env = dict(os.environ, THREADS=str(threads))
     for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
         patrols = actual_patrols() or patrols
         name = pair_name(a, b)
@@ -81,7 +80,8 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
                 busy.set()
                 proc = subprocess.Popen([str(Path(args.pair_bin).resolve()), str(work / "problem.txt"), str(patrols),
                                          str(a), str(b), str(int(budget)), "1", str(out)],
-                                        stdout=pair_log, stderr=subprocess.STDOUT, env=env)
+                                        stdout=pair_log, stderr=subprocess.STDOUT,
+                                        env=pair_env(config, patrols, threads))
                 restart = False
                 try:
                     while proc.poll() is None:
