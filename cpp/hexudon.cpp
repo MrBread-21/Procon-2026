@@ -431,6 +431,8 @@ struct Weights {
     double shortFrac = 0.85;// ngày "ngắn" = số bước < shortFrac * trung bình
     double cover = 0;  // phạt mỗi loại ước lượng không phủ được ngày sau horizon
     double nextServ = 0;  // thưởng mỗi spot ước lượng ghé được ngày sau horizon từ vị trí cuối (--w-next)
+    int clonePct = 0;     // số phần (trên ~100) của bước nhân bản lộ trình, lấy từ phần swap (--clone)
+    double fuelShort = 0; // phạt mỗi đơn vị xăng thiếu so với nhu cầu ngày sau horizon (--w-fuelshort, cần xe tiếp tế)
 };
 struct Ctx {
     int Hh;                       // số ngày trong horizon
@@ -518,6 +520,7 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
     }
     return coveredB.count();
 }
+static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
     double v = 0;
@@ -534,6 +537,11 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
     for (int p = 0; p < C.NP; p++) {
         if (spotAt[nodeCell[e.pNode[p]]] >= 0) v += C.w.spotEnd;
         v += C.w.fuelKeep * e.pFuel[p];
+        if (C.w.fuelShort > 0 && C.NR > 0 && C.nextS > 0) {
+            // thiếu xăng cho cả ngày sau -> ngày đó phải vòng đi nạp (đắt nhất khi ngày sau ngắn)
+            int need = min(FUEL, (int)(C.nextS * g_fuelRate + 0.5));
+            if (e.pFuel[p] < need) v -= C.w.fuelShort * (need - e.pFuel[p]);
+        }
         if (C.NR > 0) {
             int need = 1 << 29;
             for (int r = 0; r < C.NR; r++) need = min(need, tb.f(1, e.pNode[p], e.rNode[r]));
@@ -718,6 +726,12 @@ struct Search {
             int i = rnd(R.size()); int16_t v = R[i]; R.erase(R.begin() + i);
             int q = rnd(3) ? randRoute() : p; auto& Q = P.R[q];
             Q.insert(Q.begin() + rnd(Q.size() + 1), v);
+            return true;
+        } else if (mv < 50 && C.w.clonePct > 0 && mv < 41 + C.w.clonePct) {  // nhân bản lộ trình xe q sang xe p
+            // xe đứng cùng chỗ (hoặc gần) và kho đủ: lộ trình tốt nhất của một xe cũng tốt cho xe kia
+            int p = randRoute(), q = randRoute();
+            if (p == q || P.R[q].empty()) return false;
+            P.R[p] = P.R[q];
             return true;
         } else if (mv < 50) {  // swap
             int p = randRoute(), q = randRoute();
@@ -1924,6 +1938,10 @@ int main(int argc, char** argv) {
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.w.nextServ = stod(arg(argc, argv, "--w-next", "0"));
+    opt.w.fuelShort = stod(arg(argc, argv, "--w-fuelshort", "0"));
+    opt.w.clonePct = max(0, min(9, stoi(arg(argc, argv, "--clone", "0"))));
+    opt.w.fuelKeep = stod(arg(argc, argv, "--w-fuel", "0.004"));
+    { long f = 0; for (int c = 0; c < NC; c++) f += fuelCost(c); g_fuelRate = NC ? (double)f / NC : 1.5; }
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
