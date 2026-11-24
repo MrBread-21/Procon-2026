@@ -539,7 +539,8 @@ class MatchRunner:
         try:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
                                  binary=self.cpp.get('bin'), threads=threads,
-                                 flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'))
+                                 flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'),
+                                 peer_dir=self.cpp.get('peer_dir'))
         except Exception as error:
             print(f'Không chạy được solver C++ ({type(error).__name__}: {error}); dùng tour Python.', flush=True)
             return None, None, budget
@@ -554,12 +555,12 @@ class MatchRunner:
                 plan = plan_day(board, state, board.day_steps[day], 'greedy', min(quick, 2.))
                 return plan.actions, {'algorithm': 'greedy', 'cpp_pending': True}, quick
         try:
-            actions = session.result()
+            actions, source, _ = session.best()
         except Exception as error:
             print(f'Solver C++ lỗi ({type(error).__name__}: {error}).', flush=True)
-            actions = None
+            actions, source = None, None
         if actions is not None:
-            return actions, {'algorithm': 'cpp'}, budget
+            return actions, {'algorithm': 'cpp', 'source': source}, budget
         print(f'Ngày {day+1}: solver C++ không trả kế hoạch hợp lệ (mã {session.process.returncode}); '
               'dùng tour Python.', flush=True)
         return None, None, max(1., budget-cpp_budget)
@@ -664,8 +665,9 @@ class MatchRunner:
                             road_history=checked.state.road_history)
         write_json(self.folder/f'day_{day+1:02d}_output.txt', better)
         self.save()
+        source = f', bài máy {info["source"]}' if info.get('source') else ''
         print(f'Ngày {day+1}: nộp lại bài tốt hơn sau hai ngày {info["submitted_value"]} -> '
-              f'{info["best_value"]} (phạt đường {info["weights"]}).', flush=True)
+              f'{info["best_value"]} (phạt đường {info["weights"]}{source}).', flush=True)
 
 
 def preflight(api, game_id, folder, workers, reserve, cpp=None):
@@ -768,6 +770,9 @@ def main():
                         help='Số luồng cho solver C++')
     parser.add_argument('--single-machine',action='store_true',
                         help='Chỉ một máy: tự tính khung cặp ngày ngắn trong nền bằng nửa số luồng C++')
+    parser.add_argument('--peer-dir',
+                        help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt (thường chính thư mục cpp của '
+                             'trận); máy A chọn bài tốt hơn giữa hai máy rồi nộp. Máy B không bao giờ nộp')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
@@ -805,7 +810,7 @@ def main():
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
     cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),
-         'single':args.single_machine} if args.algorithm=='cpp' else None
+         'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')
     if (args.seconds is not None and args.seconds<=0) or args.reserve<1 or args.poll<=0 or (
