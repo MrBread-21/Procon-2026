@@ -1,0 +1,44 @@
+hexudon_next (8a593e7, sua 1 goc) 22 s/ngay 7 luong, mot luot, cung kinds voi final22
+edge_na1_d5_s45            U 16 D  21/160  Q   21 | final22 D  21 Q   21
+edge_na3_d4_s60            U 32 D  92/128  Q   92 | final22 D  92 Q   92
+edge_na8_d7_s45            U 32 D 224/224  Q  509 | final22 D 224 Q  508
+gen_big_0                  U 77 D 770/770  Q 1372 | final22 D 770 Q 1364
+gen_big_1                  U 85 D 850/850  Q 1412 | final22 D 850 Q 1438
+gen_crowd_0                U 32 D 320/320  Q  473 | final22 D 320 Q  454
+gen_crowd_1                U 32 D 320/320  Q  525 | final22 D 320 Q  519
+gen_eight_0                U 40 D 400/400  Q  679 | final22 D 400 Q  687
+gen_eight_1                U 40 D 400/400  Q 1048 | final22 D 400 Q 1043
+gen_lowfuel_0              U 20 D 200/200  Q  336 | final22 D 200 Q  340
+gen_lowfuel_1              U 32 D 309/320  Q  345 | final22 D 309 Q  341
+gen_old_0                  U 20 D 200/200  Q  597 | final22 D 200 Q  589
+gen_old_1                  U 15 D 150/150  Q  582 | final22 D 150 Q  581
+gen_p28_0                  U 32 D 320/320  Q  471 | final22 D 320 Q  469
+gen_p28_1                  U 32 D 317/320  Q  343 | final22 D 317 Q  364
+gen_shortpair_0            U 32 D 314/320  Q  407 | final22 D 312 Q  404
+gen_shortpair_1            U 32 D 305/320  Q  370 | final22 D 303 Q  371
+gen_small_0                U 10 D  70/70   Q  185 | final22 D  70 Q  185
+gen_small_1                U  8 D  56/56   Q  141 | final22 D  56 Q  142
+real_m28_q1                U 32 D 314/320  Q  390 | final22 D 313 Q  396
+real_m28_q2                U 32 D 320/320  Q  510 | final22 D 320 Q  512
+real_m28_q3                U 32 D 320/320  Q  477 | final22 D 320 Q  465
+real_m28_q4                U 32 D 319/320  Q  411 | final22 D 319 Q  402
+real_m28_q5                U 32 D 320/320  Q  443 | final22 D 320 Q  441
+real_old_M_Q01             U 20 D 200/200  Q  701 | final22 D 200 Q  696
+real_old_M_Q02             U 20 D 200/200  Q  706 | final22 D 200 Q  707
+real_old_M_Q03             U 20 D 200/200  Q  799 | final22 D 200 Q  803
+real_old_M_Q04             U 20 D 200/200  Q  682 | final22 D 200 Q  686
+real_old_M_Q05             U 15 D 150/150  Q  917 | final22 D 150 Q  914
+real_old_M_Q06             U 15 D 150/150  Q  808 | final22 D 150 Q  804
+real_old_M_Q11             U 16 D 112/112  Q  310 | final22 D 112 Q  310
+real_old_M_Q18             U 16 D 112/112  Q  307 | final22 D 112 Q  306
+real_old_Q01               U 20 D 200/200  Q  627 | final22 D 200 Q  627
+real_old_Q02               U 20 D 200/200  Q  627 | final22 D 200 Q  628
+real_old_Q03               U 20 D 200/200  Q  698 | final22 D 200 Q  704
+real_old_Q04               U 20 D 200/200  Q  653 | final22 D 200 Q  652
+real_old_Q06               U 15 D 150/150  Q  757 | final22 D 150 Q  755
+real_old_Q07               U 15 D 150/150  Q  853 | final22 D 150 Q  847
+real_old_Q08               U 15 D 150/150  Q  709 | final22 D 150 Q  707
+real_old_Q09               U 15 D 150/150  Q  726 | final22 D 150 Q  729
+real_old_Q10               U 15 D 150/150  Q  709 | final22 D 150 Q  705
+D +5 (q1 +1, shortpair_0 +2, shortpair_1 +2), khong map nao giam D; 100% D: 33/41 ca hai
+sua 1 goc chi kich hoat 3 ngay (single+>0), deu tren map da 100% D -> chenh lech la nhieu
