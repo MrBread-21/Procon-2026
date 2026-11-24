@@ -2,6 +2,9 @@
 
 python -X utf8 experiments/mapbench/run_day_bench.py --budget 2 --threads 4 --tag day_auto
 Đội hình: lấy từ kết quả bench `solve` trước (--kinds-from, để so công bằng) hoặc `pick`.
+--peer-seed N: giả lập portfolio hai máy. Mỗi ngày, sau khi máy A xong, chạy máy B (machine_b.peer_day, seed N,
+--peer-threads luồng, cùng ngân sách) từ đúng file trạng thái của A, rồi A chọn bài như khi thi (CppSession.best).
+Chạy tuần tự nên mỗi ngày tốn gấp đôi thời gian; máy B thật có 15 luồng nên số đo này thận trọng.
 Kết quả: experiments/mapbench/results/<tag>.json.
 """
 
@@ -16,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 import os
 import subprocess
-from hexudon.cpp_bridge import CppSession, pair_name, pick_kinds, prepare, short_pairs, write_problem  # noqa: E402
+from hexudon.cpp_bridge import (CppSession, DEFAULT_FLAGS, binary_for, pair_name, pick_kinds, prepare,  # noqa: E402
+                                short_pairs, write_problem)
+from hexudon.machine_b import peer_day  # noqa: E402
 from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
 
@@ -43,7 +48,8 @@ def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
     return made
 
 
-def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair_seconds=0):
+def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair_seconds=0, peer_seed=0,
+         peer_threads=0):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     prepare(cfg, kinds, folder, binary=binary)
@@ -52,20 +58,37 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
     state = State.initial(board, kinds)
-    daily, times, failures = [], [], []
+    daily, times, failures, sources = [], [], [], []
+    if peer_seed:
+        peer_folder = folder / "peer"
+        peer_problem = write_problem(cfg, peer_folder)
+        base = list(flags) if len(flags) else list(DEFAULT_FLAGS)
+        if "--seed" in base:
+            i = base.index("--seed")
+            del base[i:i + 2]
+        peer_flags = base + ["--seed", str(peer_seed)]
     for day, steps in enumerate(board.day_steps):
         started = time.time()
-        session = CppSession(cfg, board, state, budget, folder, binary=binary, threads=threads, flags=flags)
+        session = CppSession(cfg, board, state, budget, folder, binary=binary, threads=threads, flags=flags,
+                             peer_dir=folder if peer_seed else None)
         actions = session.result()
         times.append(round(time.time() - started, 2))
+        if peer_seed:
+            peer_day(binary_for(cfg, binary), peer_problem, session.state_path.read_bytes(), day, peer_folder, folder,
+                     budget, peer_threads or threads, peer_flags)
+            actions, source, _ = session.best()
+            sources.append(source)
         if actions is None:
             failures.append((day + 1, session.process.returncode))
             actions = [[-steps] for _ in kinds]
         result = simulate_day(board, state, actions, steps)
         daily.append(result.state.daily_sum - state.daily_sum)
         state = result.state
-    return {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
-            "frames": made}
+    row = {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
+           "frames": made}
+    if peer_seed:
+        row["sources"] = "".join(sources)
+    return row
 
 
 def main():
@@ -82,6 +105,8 @@ def main():
     parser.add_argument("--pair-bin", default=str(ROOT / "cpp/pair_study.exe"))
     parser.add_argument("--pair-full", action="store_true",
                         help="Dùng nguyên --pair-seconds (giả lập máy B 16 luồng ~ 8 luồng × 2 thời gian)")
+    parser.add_argument("--peer-seed", type=int, default=0, help="> 0: portfolio hai máy, seed của máy B")
+    parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
     args = parser.parse_args()
     global FULL_PAIR
     FULL_PAIR = args.pair_full
@@ -99,7 +124,7 @@ def main():
         started = time.time()
         try:
             row = play(cfg, kinds, args.budget, args.threads, folder, str(Path(args.bin).resolve()), args.flags.split(),
-                       str(Path(args.pair_bin).resolve()), args.pair_seconds)
+                       str(Path(args.pair_bin).resolve()), args.pair_seconds, args.peer_seed, args.peer_threads)
         except Exception as error:
             row = {"error": f"{type(error).__name__}: {error}"}
         row.update(map=name, kinds=kinds, secs=round(time.time() - started, 1),
@@ -107,7 +132,8 @@ def main():
         rows.append(row)
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{name:24} {kinds} D_ref {row['d_ref']} | {row.get('score')} max {row.get('max_secs')}s/ngày "
-              f"lỗi {row.get('failures', row.get('error'))} khung {row.get('frames')} D/ngày {row.get('daily')}", flush=True)
+              f"lỗi {row.get('failures', row.get('error'))} khung {row.get('frames')} D/ngày {row.get('daily')}"
+              + (f" bài chọn {row['sources']}" if row.get("sources") else ""), flush=True)
 
 
 if __name__ == "__main__":
