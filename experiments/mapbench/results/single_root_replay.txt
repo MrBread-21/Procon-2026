@@ -1,0 +1,13 @@
+gen_shortpair_0_08 hexudon: score 27 27 | [21.4s/22s] day 8 S= 62 brands 27 serv  27  cum 27/27  root 0/2 L1:58/61 L2:90/117 
+gen_shortpair_0_08 hexudon_next: score 27 28 | [21.4s/22s] day 8 S= 62 brands 27 serv  28  cum 27/28  root 0/2 L1:58/61 L2:90/118 
+real_m28_q1_07 hexudon: score 26 28 | [21.2s/22s] day 7 S= 65 brands 26 serv  28  cum 26/28  root 0/2 L1:57/59 L2:89/108 L3:121/155 
+real_m28_q1_07 hexudon_next: score 26 28 | [21.1s/22s] day 7 S= 65 brands 26 serv  28  cum 26/28  root 3/4 L1:57/61 L2:89/110 L3:121/159 
+gen_p28_1_04 hexudon: score 31 31 | [21.4s/22s] day 4 S= 82 brands 31 serv  31  cum 31/31  root 0/2 L1:62/62 L2:94/103 L3:126/142 
+gen_p28_1_04 hexudon_next: score 31 31 | [21.4s/22s] day 4 S= 82 brands 31 serv  31  cum 31/31  root 0/3 L1:62/65 L2:94/103 L3:126/140 
+real_m28_q4_06 hexudon: score 31 35 | [21.4s/22s] day 6 S= 73 brands 31 serv  35  cum 31/35  root 0/4 L1:63/73 L2:95/113 
+real_m28_q4_06 hexudon_next: score 31 33 | [21.4s/22s] day 6 S= 73 brands 31 serv  33  cum 31/33  root 3/4 L1:63/74 L2:95/116 
+real_m28_q5_09 hexudon: score 32 43 | [21.2s/22s] day 9 S= 78 brands 32 serv  43  cum 32/43  root 0/4 L1:64/79 
+real_m28_q5_09 hexudon_next: score 32 41 | [21.4s/22s] day 9 S= 78 brands 32 serv  41  cum 32/41  root 0/2 L1:64/76 
+gen_p28_1_03 hexudon: score 31 31 | [21.4s/22s] day 3 S= 93 brands 31 serv  31  cum 31/31  root 0/2 L1:63/63 L2:91/91 L3:123/127 
+gen_p28_1_03 hexudon_next: score 30 31 | [21.4s/22s] day 3 S= 93 brands 30 serv  31  cum 30/31  root 1/4 L1:61/63 L2:92/95 L3:124/135 
+== xong 18:13:01
