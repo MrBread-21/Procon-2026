@@ -16,6 +16,7 @@ File ra của `day`: dòng `kinds`, `score`, NA dòng lệnh, dòng `stay p:c ..
 Binary thường chỉ nhận tối đa 64 điểm/loại (thoát mã 5): map lớn hơn dùng hexudon_big.exe.
 """
 
+import os
 from pathlib import Path
 import subprocess
 import threading
@@ -218,7 +219,10 @@ class CppSession:
         day = state.day
         self.state_path = self.folder / f"state_{day + 1:02d}.txt"
         self.out_path = self.folder / f"cpp_{day + 1:02d}.txt"
-        self.state_path.write_text(state_text(state), encoding="utf-8")
+        # ghi .tmp rồi đổi tên: máy B (portfolio) đọc file này qua thư mục chia sẻ, không được thấy file dở
+        tmp = self.state_path.with_suffix(".tmp")
+        tmp.write_text(state_text(state), encoding="utf-8")
+        os.replace(tmp, self.state_path)
         if self.out_path.exists():
             self.out_path.unlink()
         self.until = time.time() + budget + 1.0
