@@ -11,21 +11,24 @@ chiếu BTC, công cụ Practice) vẫn giữ nguyên và là phương án dự 
 ## Kết quả hiện tại (24/11/2026)
 
 **Practice trận 28** (5 câu, mỗi điểm udon là một loại, xăng ~100, ngưỡng tắc tới 1/2), máy chủ chấm
-khớp mô phỏng 100%, mọi bài chạy đúng luật 25 s/ngày:
+khớp mô phỏng 100%. Chạy lại 24/11 22:12: **một lượt, một máy** (`play_match.py --algorithm cpp
+--mode practice --cpp-threads 7`, 26 s/ngày, không máy B, không khung cặp ngày), mỗi câu ~5,5 phút:
 
-| Câu | D / Q | Hạng |
-|---|---|---|
-| Q1 | 315 / 382 | 1 / 12 |
-| Q2 | 320 / 528 | 1 / 14 |
-| Q3 | 320 / 491 | 1 / 12 |
-| Q4 | 320 / 411 | 1 / 12 |
-| Q5 | 320 / 459 | 1 / 12 |
+| Câu | D / Q | Hạng | Đội đứng trên |
+|---|---|---|---|
+| Q1 | 313 / 387 | 2 / 10 | đội 85 (313 / 403) |
+| Q2 | 320 / 506 | 4 / 14 | đội 62 527, đội 87 524, đội 40 520 |
+| Q3 | 320 / 482 | 3 / 12 | đội 62 488, đội 87 486 |
+| Q4 | 319 / 406 | 3 / 12 | đội 62 320, đội 87 320 |
+| Q5 | 320 / 445 | 4 / 12 | đội 62 455, đội 87 455, đội 40 447 |
+
+D mất ở Q1 ngày 6–8 (30, 30, 29) và Q4 ngày 5 (31): đều là ngày ngắn mà vị trí xe cuối ngày trước không
+thuận (giải lại Q4 ngày 5 từ trạng thái thật với xăng đầy + đường thông vẫn 31). Lượt cũ có máy B
+(khung cặp ngày, nhiều seed) đạt Q1 315/382, Q2 320/528, Q3 320/491, Q4 320/411, Q5 320/459 (hạng 1).
 
 Trước khi có solver C++, planner Python chỉ đạt Q1 304, Q2 319/477, Q3 317/445, Q4 314/398, Q5 318/431
 (hạng 4–7): **mất D** trên mọi câu, thêm thời gian hay đổi tham số đều không cứu được.
 
-Q1, Q3, Q4, Q5 lấy từ lượt chạy đúng như khi thi: client gọi `hexudon day` từng ngày, 25 s/ngày, 4–7 luồng,
-khung cặp ngày do "máy B" giả lập tính trước hạn chót (Q1, Q4: 300 s × 7 luồng ≈ máy 16 luồng × 150 s).
 
 **Giải đấu giả lập** (`experiments/tournament_sim.py`, 36 đội chung mặt đường, ngưỡng quy đổi như 46 đội,
 đường đông 30–56 ô/tắc 16–25 ô mỗi ngày; đội mình dùng `day` 20 s/4 luồng, 35 bot dùng `tour` Python):
