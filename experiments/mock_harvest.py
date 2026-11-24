@@ -1,0 +1,93 @@
+"""Mock Contest: thu kết quả mọi vòng của mọi câu (kể cả vòng mình không chơi) để biết các đội khác.
+
+    python -X utf8 experiments/mock_harvest.py [--match 14] [--every 20]
+
+Chỉ gửi GET. Mỗi --every giây đọc trạng thái mọi câu; câu nào sang 'finished' thì đọc ngay /api/game/result
+và trạng thái từng đội (số ngày nộp, xăng còn lại, xe tiếp tế = xe không có xăng) trước khi câu tự reset.
+Ghi results/mock_rounds/harvest.jsonl (đầy đủ) và harvest.txt (một dòng mỗi vòng có đội nộp bài),
+kèm % Q so với cận trên của đội hình 1 xe tiếp tế tốt nhất (cận chỉ là mốc so sánh, không ai vượt được).
+"""
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from hexudon.live_api import LiveAPI, list_matches  # noqa: E402
+from hexudon.map_analysis import bounds_by_supply  # noqa: E402
+from hexudon.model import Board  # noqa: E402
+
+OUT = ROOT / "results" / "mock_rounds"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--match", type=int, default=14)
+    parser.add_argument("--every", type=float, default=20.0)
+    args = parser.parse_args()
+    api = LiveAPI(str(ROOT / ".env"))
+    match = next(m for m in list_matches(api) if m["id"] == args.match)
+    names = {str(t["id"]): t["name"] for t in match["teams"]}
+    me = str(api.team_id)
+    questions = {q["name"]: q["id"] for q in match["questions"]}
+    bounds = {}
+    last = {name: None for name in questions}
+    OUT.mkdir(parents=True, exist_ok=True)
+    text = (OUT / "harvest.txt").open("a", encoding="utf-8")
+    text.write(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu thu, trận {args.match}\n")
+    text.flush()
+    while True:
+        for name, gid in questions.items():
+            try:
+                state = api.request("GET", "/api/game/state", game_id=gid, timeout=10)
+            except Exception:
+                continue
+            status = state.get("status")
+            if status == "finished" and last[name] != "finished":
+                try:
+                    detail = api.request("GET", "/api/game/result", game_id=gid, timeout=10)["detail"]
+                except Exception:
+                    detail = {}
+                teams = state.get("teams", {})
+                rows = []
+                for team, d in detail.items():
+                    if not d or not d.get("days_submitted"):
+                        continue
+                    agents = teams.get(str(team), {}).get("agents", [])
+                    rows.append({"team": str(team), "name": names.get(str(team), str(team)), **d,
+                                 "fuel_left": [a.get("fuel") for a in agents],
+                                 "supply": [i for i, a in enumerate(agents) if a.get("fuel") is None]})
+                rows.sort(key=lambda r: (-r["distinct_types"], -r["cumulative_daily_types"],
+                                         -r["total_servings"], r["cumulative_response_time"]))
+                stamp = datetime.now().strftime("%d/%m %H:%M:%S")
+                if rows:
+                    if name not in bounds:
+                        try:
+                            board = Board.from_dict(api.request("GET", "/api/game/config", game_id=gid, timeout=10))
+                            bounds[name] = bounds_by_supply(board).get(1, (None, None, None))[0]
+                        except Exception:
+                            bounds[name] = None
+                    bound = bounds[name]
+                    with (OUT / "harvest.jsonl").open("a", encoding="utf-8") as handle:
+                        handle.write(json.dumps({"time": stamp, "question": name, "game_id": gid, "me": me,
+                                                 "bound_1supply": bound, "rows": rows}, ensure_ascii=False) + "\n")
+                    parts = []
+                    for i, r in enumerate(rows, 1):
+                        q = r["total_servings"]
+                        pct = f" {100 * q / bound[2]:.1f}%" if bound and bound[2] else ""
+                        parts.append(f"{i}. {r['name']}{' (mình)' if r['team'] == me else ''} "
+                                     f"{r['distinct_types']}/{r['cumulative_daily_types']}/{q}{pct} "
+                                     f"{r['cumulative_response_time']:.0f}s tiếp tế {r['supply']}")
+                    text.write(f"{stamp} {name}: " + " | ".join(parts) + "\n")
+                    text.flush()
+                    print(f"{stamp} {name}: {len(rows)} đội; " + " | ".join(parts[:4]), flush=True)
+            last[name] = status
+        time.sleep(args.every)
+
+
+if __name__ == "__main__":
+    main()

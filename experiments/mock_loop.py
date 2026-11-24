@@ -39,6 +39,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=0, help="Số vòng rồi dừng (0 = chạy mãi)")
     parser.add_argument("--min-select", type=float, default=22.0)
     parser.add_argument("--threads", type=int, default=7)
+    parser.add_argument("--algorithm", default="cpp", help="cpp | tour | greedy (greedy: nhẹ CPU, điểm thấp)")
+    parser.add_argument("--seconds", type=float, default=0, help="> 0: trần giây lập kế hoạch mỗi ngày")
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
@@ -57,7 +59,7 @@ def main():
         log.flush()
 
     say(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu, trận {args.match}, câu {list(questions)}, "
-        f"{args.threads} luồng, cờ C++ '{args.cpp_flags or 'mặc định'}'")
+        f"{args.algorithm}, {args.threads} luồng, {args.seconds or 'đủ'} s/ngày, cờ C++ '{args.cpp_flags or 'mặc định'}'")
     rounds = 0
     while not args.rounds or rounds < args.rounds:
         ready = []
@@ -80,10 +82,12 @@ def main():
         started = time.time()
         say(f"-- {datetime.now():%H:%M:%S} vào {name}")
         with (OUT / f"{stamp}_{name}.log").open("w", encoding="utf-8") as client_log:
-            subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", "cpp",
+            subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", args.algorithm,
                             "--mode", "timed", "--cpp-threads", str(args.threads),
                             "--run-dir", str(OUT / f"{stamp}_{name}"),
-                            *([f"--cpp-flags={args.cpp_flags}"] if args.cpp_flags else [])],
+                            *([f"--cpp-flags={args.cpp_flags}"] if args.cpp_flags else []),
+                            *(["--seconds", str(args.seconds)] if args.seconds > 0 else []),
+                            *(["--workers", "1"] if args.algorithm != "cpp" else [])],
                            cwd=ROOT, stdout=client_log, stderr=subprocess.STDOUT)
         played[name] += 1
         rounds += 1
