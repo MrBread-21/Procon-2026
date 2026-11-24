@@ -430,6 +430,7 @@ struct Weights {
     double road = 0;        // phạt mỗi bước trên đường ở ngày đứng trước ngày ngắn
     double shortFrac = 0.85;// ngày "ngắn" = số bước < shortFrac * trung bình
     double cover = 0;  // phạt mỗi loại ước lượng không phủ được ngày sau horizon
+    double nextServ = 0;  // thưởng mỗi spot ước lượng ghé được ngày sau horizon từ vị trí cuối (--w-next)
 };
 struct Ctx {
     int Hh;                       // số ngày trong horizon
@@ -438,6 +439,7 @@ struct Ctx {
     vector<int> reserveNum, reserveDen; // ngân sách xăng khi không có xe tiếp tế
     bool endIsMatchEnd;           // ngày cuối horizon = ngày cuối trận
     int nextS = 0;                // số bước của ngày ngay sau horizon
+    vector<float> nextVal;        // [node]: số spot một xe ghé được trong nextS bước từ node (tham lam), rỗng = tắt
     Mask matchBrands;             // loại đã có trong trận trước hôm nay
     int NP, NR;
     vector<int> hubs;             // node có thể làm điểm hẹn
@@ -528,6 +530,7 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
         else { est = coverEstimate(C, e, tb, C.nextS); if (memo && memo->size() < 200000) (*memo)[key] = est; }
         v -= C.w.cover * (NBR - est);
     }
+    if (!C.nextVal.empty()) for (int p = 0; p < C.NP; p++) v += C.w.nextServ * C.nextVal[e.pNode[p]];
     for (int p = 0; p < C.NP; p++) {
         if (spotAt[nodeCell[e.pNode[p]]] >= 0) v += C.w.spotEnd;
         v += C.w.fuelKeep * e.pFuel[p];
@@ -1104,6 +1107,34 @@ static DayPlan territorySeed(const Common& cm, const DayStart& s0, const Tables&
     return Pn;
 }
 
+// Số spot một xe ghé được trong S bước khi xuất phát ở node k (chèn rẻ nhất, không tính spot đang đứng).
+// Ước lượng tiềm năng phần ăn ngày sau horizon theo vị trí cuối ngày; tính một lần cho mọi node.
+static vector<float> nextDayValue(const Tables& tb, int S) {
+    vector<float> out(K, 0.0f);
+    vector<int> route; vector<char> used(NS);
+    for (int k = 0; k < K; k++) {
+        route.assign(1, k);
+        fill(used.begin(), used.end(), 0);
+        if (k < NS) used[k] = 1;
+        int tcur = 0, got = 0;
+        for (;;) {
+            int best = 1 << 29, bs = -1, bi = -1;
+            for (int sp = 0; sp < NS; sp++) {
+                if (used[sp]) continue;
+                for (int i = 1; i <= (int)route.size(); i++) {
+                    int a = route[i - 1], dl = tb.t(0, a, sp);
+                    if (i < (int)route.size()) dl += tb.t(0, sp, route[i]) - tb.t(0, a, route[i]);
+                    if (dl < best) { best = dl; bs = sp; bi = i; }
+                }
+            }
+            if (bs < 0 || tcur + best > S) break;
+            route.insert(route.begin() + bi, bs); used[bs] = 1; tcur += best; got++;
+        }
+        out[k] = (float)got;
+    }
+    return out;
+}
+
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
@@ -1125,6 +1156,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     }
     C.endIsMatchEnd = (d + C.Hh == D);
     C.nextS = d + C.Hh < D ? daySteps[d + C.Hh] : 0;
+    if (opt.w.nextServ > 0 && C.nextS > 0) C.nextVal = nextDayValue(*C.tb[C.Hh - 1], C.nextS);
     {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
         C.roadW.assign(C.Hh, 0.0);
@@ -1891,6 +1923,7 @@ int main(int argc, char** argv) {
     opt.banPenFar = stoi(arg(argc, argv, "--ban-pen-far", "3"));
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
+    opt.w.nextServ = stod(arg(argc, argv, "--w-next", "0"));
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
