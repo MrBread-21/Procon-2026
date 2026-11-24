@@ -18,8 +18,8 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 import subprocess
-from hexudon.cpp_bridge import (CppSession, DEFAULT_FLAGS, binary_for, pair_env, pair_name, pick_kinds,  # noqa: E402
-                                prepare, short_pairs, write_problem)
+from hexudon.cpp_bridge import (CppSession, DEFAULT_FLAGS, auto_of, binary_for, pair_env, pair_name,  # noqa: E402
+                                pick_kinds, prepare, short_pairs, write_problem)
 from hexudon.machine_b import peer_day  # noqa: E402
 from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
@@ -51,7 +51,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
          peer_threads=0, pair_from=None):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    prepare(cfg, kinds, folder, binary=binary)
+    mode = prepare(cfg, kinds, folder, binary=binary, auto=auto_of(flags))  # như client: cùng --auto với cờ day
     made = frames(cfg, kinds, folder, binary, pair_bin, pair_seconds, threads) if pair_seconds else []
     if pair_from:  # khung có sẵn (pair_<a>_<b>.txt): như máy B đã gửi trước ngày 1
         for frame in sorted(Path(pair_from).glob("pair_*.txt")):
@@ -90,7 +90,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
         daily.append(result.state.daily_sum - state.daily_sum)
         state = result.state
     row = {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
-           "late": late, "frames": made}
+           "late": late, "frames": made, "mode": mode}
     if peer_seed:
         row["sources"] = "".join(sources)
     return row
