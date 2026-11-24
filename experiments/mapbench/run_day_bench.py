@@ -61,7 +61,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
     state = State.initial(board, kinds)
-    daily, times, failures, sources = [], [], [], []
+    daily, times, failures, sources, late = [], [], [], [], []
     if peer_seed:
         peer_folder = folder / "peer"
         peer_problem = write_problem(cfg, peer_folder)
@@ -76,6 +76,8 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
                              peer_dir=folder if peer_seed else None)
         actions = session.result()
         times.append(round(time.time() - started, 2))
+        if actions is not None and session.process.returncode != 0:  # bị dừng/lỗi nhưng có bài ghi sớm (anytime)
+            late.append(day + 1)
         if peer_seed:
             peer_day(binary_for(cfg, binary), peer_problem, session.state_path.read_bytes(), day, peer_folder, folder,
                      budget, peer_threads or threads, peer_flags)
@@ -88,7 +90,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
         daily.append(result.state.daily_sum - state.daily_sum)
         state = result.state
     row = {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
-           "frames": made}
+           "late": late, "frames": made}
     if peer_seed:
         row["sources"] = "".join(sources)
     return row

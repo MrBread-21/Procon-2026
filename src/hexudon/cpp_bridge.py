@@ -282,7 +282,9 @@ class CppSession:
             self.process.wait()
         finally:
             self.log.close()
-        if self.process.returncode != 0 or not self.out_path.exists():
+        # Hết giờ hoặc lỗi giữa chừng: solver có thể đã ghi bài sớm (anytime, đổi tên nguyên tử) -> vẫn dùng,
+        # simulate_day bên dưới kiểm tra lại. Không có file thì mới mất ngày.
+        if not self.out_path.exists():
             return None
         actions = read_actions(self.out_path, len(self.state.agents))
         checked = simulate_day(self.board, self.state, actions, self.board.day_steps[self.state.day])
