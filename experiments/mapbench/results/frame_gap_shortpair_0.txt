@@ -1,0 +1,15 @@
+== ngày 7 (S=62): RA 59 ô: thông 49 đông 2 tắc 8; xe tiếp tế ở [532]
+  xe 0 @507 xăng  91 -> lộ trình 2 (8 spot): tới điểm đầu 13 bước; lộ trình thông 48 bước/50 xăng, đường thật 60 bước/49 xăng; tổng (thông) 61/62
+  xe 1 @532 xăng 100 -> lộ trình 3 (8 spot): tới điểm đầu 18 bước; lộ trình thông 52 bước/54 xăng, đường thật 55 bước/54 xăng; tổng (thông) 70/62
+  xe 2 @17 xăng  84 -> lộ trình 1 (7 spot): tới điểm đầu 18 bước; lộ trình thông 50 bước/48 xăng, đường thật 53 bước/48 xăng; tổng (thông) 68/62
+  xe 3 @260 xăng  75 -> lộ trình 0 (9 spot): tới điểm đầu 0 bước; lộ trình thông 52 bước/57 xăng, đường thật 62 bước/59 xăng; tổng (thông) 52/62
+== ngày 8 (S=62): RB 74 ô: thông 62 đông 3 tắc 9; xe tiếp tế ở [521]
+  xe 0 @70 xăng  75 -> lộ trình 0 (9 spot): tới điểm đầu 31 bước; lộ trình thông 57 bước/57 xăng, đường thật 68 bước/59 xăng; tổng (thông) 88/62
+  xe 1 @927 xăng  54 -> lộ trình 2 (6 spot): tới điểm đầu 0 bước; lộ trình thông 54 bước/62 xăng, đường thật 61 bước/61 xăng; tổng (thông) 54/62
+  xe 2 @254 xăng  44 -> lộ trình 1 (9 spot): tới điểm đầu 11 bước; lộ trình thông 59 bước/64 xăng, đường thật 66 bước/65 xăng; tổng (thông) 70/62
+  xe 3 @521 xăng 100 -> lộ trình 3 (8 spot): tới điểm đầu 19 bước; lộ trình thông 52 bước/54 xăng, đường thật 56 bước/54 xăng; tổng (thông) 71/62
+== xăng hai ngày của khung (đường thông), bình 100
+  lộ trình 0: ngày a 52 bước/57 xăng, ngày b 57 bước/57 xăng, tổng 114
+  lộ trình 1: ngày a 50 bước/48 xăng, ngày b 59 bước/64 xăng, tổng 112
+  lộ trình 2: ngày a 48 bước/50 xăng, ngày b 54 bước/62 xăng, tổng 112
+  lộ trình 3: ngày a 52 bước/54 xăng, ngày b 52 bước/54 xăng, tổng 108
