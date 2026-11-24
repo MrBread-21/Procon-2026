@@ -1014,11 +1014,11 @@ static DayPlan territorySeedFixed(const Common& cm, int day, const DayStart& s0,
     const auto& A = cm.anchorByDay[day];
     if ((int)T.size() != P) return Pn;
     vector<int> perm(P); iota(perm.begin(), perm.end(), 0);
-    vector<int> best = perm; long bc = 1L << 60;
+    vector<int> best = perm; long long bc = 1LL << 60;  // long chỉ 32 bit trên Windows: 1L << 60 tràn, ghép luôn giữ hoán vị gốc
     do {
-        long mx = 0, sum = 0;
-        for (int p = 0; p < P; p++) { long c = tb.t(0, s0.pNode[p], A[perm[p]]); mx = max(mx, c); sum += c; }
-        long c = mx * 1000 + sum;
+        long long mx = 0, sum = 0;
+        for (int p = 0; p < P; p++) { long long c = tb.t(0, s0.pNode[p], A[perm[p]]); mx = max(mx, c); sum += c; }
+        long long c = mx * 1000 + sum;
         if (c < bc) { bc = c; best = perm; }
     } while (next_permutation(perm.begin(), perm.end()));
     for (int p = 0; p < P; p++) {
