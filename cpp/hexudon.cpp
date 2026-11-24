@@ -1408,14 +1408,19 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
     return cm;
 }
 
+// Nhìn trước của lần planDay gần nhất (chế độ day ghi ra dòng "look"): L = số ngày sau d mà beam đã lập,
+// D/Q cộng dồn ngày d..d+L của nút beam tốt nhất. L = 0: chỉ ngày d.
+static int g_lookL = 0, g_lookD = 0, g_lookQ = 0;
 // Lập kế hoạch đúng một ngày d từ trạng thái root bằng beam cuốn chiếu (chỉ chốt ngày d).
 static MState planDay(const Common& cm, const MState& root, int d, const RunOpt& opt, double budget, bool& okOut) {
     okOut = true;
+    g_lookL = 0;
     auto dayT0 = chrono::steady_clock::now();
     auto elapsed = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - dayT0).count(); };
     if (opt.rbeam <= 1) {
         auto ch = expandState(cm, root, d, opt, budget, 1, 0);
         if (ch.empty()) { okOut = false; return root; }
+        g_lookD = ch[0].Dsum - root.Dsum; g_lookQ = ch[0].Qsum - root.Qsum;
         return std::move(ch[0]);
     }
     // ---------- beam cuốn chiếu: chỉ chốt ngày d
@@ -1470,12 +1475,15 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
             sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
             if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
             nodes = std::move(next);
+            g_lookL = lv;
             info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
         }
         bestRoot = nodes[0].root;
+        if (g_lookL > 0) { g_lookD = nodes[0].st.Dsum - root.Dsum; g_lookQ = nodes[0].st.Qsum - root.Qsum; }
         if (nodes[0].d1 >= 0) { nextWarm = d1plans[nodes[0].d1].first; nextCarry = d1plans[nodes[0].d1].second; haveNext = true; }
     }
     MState chosen = std::move(roots[bestRoot]);
+    if (g_lookL == 0) { g_lookD = chosen.Dsum - root.Dsum; g_lookQ = chosen.Qsum - root.Qsum; }
     if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
         chosen.carry.clear();
         chosen.carry.push_back(nextWarm);
@@ -1830,7 +1838,7 @@ int main(int argc, char** argv) {
     }
     if (mode == "day") {
         // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [--warm f] [cờ beam]
-        // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", NA dòng lệnh, "stay p:c p:c ..."
+        // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", "look L D Q", NA dòng lệnh, "stay p:c p:c ..."
         // (lượt đứng trên ô đường của đội mình hôm nay: đưa vào stay1 của ngày mai). Lỗi -> mã thoát khác 0, không ghi file.
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
         string warmFile = arg(argc, argv, "--warm", "");
@@ -1881,6 +1889,7 @@ int main(int argc, char** argv) {
             out << "kinds";
             for (int k : din.kinds) out << " " << k;
             out << "\nscore " << so.brandMask.count() << " " << so.servings << "\n";
+            out << "look " << g_lookL << " " << g_lookD << " " << g_lookQ << "\n";
             for (auto& c : chosen.cmds.back()) {
                 for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
                 out << "\n";
