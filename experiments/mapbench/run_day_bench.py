@@ -49,11 +49,15 @@ def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
 
 
 def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair_seconds=0, peer_seed=0,
-         peer_threads=0):
+         peer_threads=0, pair_from=None):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     prepare(cfg, kinds, folder, binary=binary)
     made = frames(cfg, kinds, folder, binary, pair_bin, pair_seconds, threads) if pair_seconds else []
+    if pair_from:  # khung có sẵn (pair_<a>_<b>.txt): như máy B đã gửi trước ngày 1
+        for frame in sorted(Path(pair_from).glob("pair_*.txt")):
+            shutil.copy(frame, folder / frame.name)
+            made.append((frame.stem, "nạp"))
     players = cfg.get("players", 1) or 1
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
@@ -107,6 +111,7 @@ def main():
                         help="Dùng nguyên --pair-seconds (giả lập máy B 16 luồng ~ 8 luồng × 2 thời gian)")
     parser.add_argument("--peer-seed", type=int, default=0, help="> 0: portfolio hai máy, seed của máy B")
     parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
+    parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1")
     args = parser.parse_args()
     global FULL_PAIR
     FULL_PAIR = args.pair_full
@@ -124,7 +129,8 @@ def main():
         started = time.time()
         try:
             row = play(cfg, kinds, args.budget, args.threads, folder, str(Path(args.bin).resolve()), args.flags.split(),
-                       str(Path(args.pair_bin).resolve()), args.pair_seconds, args.peer_seed, args.peer_threads)
+                       str(Path(args.pair_bin).resolve()), args.pair_seconds, args.peer_seed, args.peer_threads,
+                       args.pair_from)
         except Exception as error:
             row = {"error": f"{type(error).__name__}: {error}"}
         row.update(map=name, kinds=kinds, secs=round(time.time() - started, 1),
