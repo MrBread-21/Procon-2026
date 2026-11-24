@@ -1,0 +1,28 @@
+== diagnose q1 ngày 7 8 17:22:31
+ngày 7 (xăng đầu ngày ['46', '100', '61', '0', '72']): gốc: D=26 Q=26 | xăng đầy: D=28 Q=28 | đường thông: D=30 Q=31 | cả hai: D=30 Q=31
+ngày 8 (xăng đầu ngày ['85', '47', '74', '0', '32']): gốc: D=31 Q=32 | xăng đầy: D=31 Q=32 | đường thông: D=32 Q=38 | cả hai: D=32 Q=39
+== pair_study real_m28_q1 ngày 7,8 (1-based) P=4 240 s 17:25:46
+pair study: day 7 (S=65) + day 8 (S=64), P=4, busy/jam 1/2, 240s x 8 threads
+  thread 0: fuel excess 0
+  thread 0: day a 65, day b 77
+saved results/cpp_solver/ceiling/frame_real_m28_q1_6_7.txt (roads A 59, B 83)
+best: day 7 needs 65 steps (have 65), day 8 needs 67 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+== pair_study gen_shortpair_1 ngày 6,7 (1-based) P=4 240 s 17:29:47
+pair study: day 6 (S=66) + day 7 (S=63), P=4, busy/jam 1/2, 240s x 8 threads
+  thread 0: fuel excess 0
+  thread 0: day a 67, day b 88
+saved results/cpp_solver/ceiling/frame_gen_shortpair_1_5_6.txt (roads A 59, B 74)
+best: day 6 needs 66 steps (have 66), day 7 needs 78 steps (have 63) -> KHÔNG khả thi trong giả định lạc quan
+== pair_study gen_shortpair_1 ngày 7,8 (1-based) P=4 240 s 17:33:47
+pair study: day 7 (S=63) + day 8 (S=63), P=4, busy/jam 1/2, 240s x 8 threads
+  thread 0: fuel excess 0
+  thread 0: day a 64, day b 88
+saved results/cpp_solver/ceiling/frame_gen_shortpair_1_6_7.txt (roads A 62, B 75)
+best: day 7 needs 67 steps (have 63), day 8 needs 72 steps (have 63) -> KHÔNG khả thi trong giả định lạc quan
+== pair_study gen_shortpair_0 ngày 7,8 (1-based) P=4 240 s 17:37:47
+pair study: day 7 (S=62) + day 8 (S=62), P=4, busy/jam 2/3, 240s x 8 threads
+  thread 0: fuel excess 0
+  thread 0: day a 58, day b 63
+saved results/cpp_solver/ceiling/frame_gen_shortpair_0_6_7.txt (roads A 59, B 74)
+best: day 7 needs 58 steps (have 62), day 8 needs 59 steps (have 62) -> KHẢ THI (trong giả định lạc quan)
+== xong 17:41:47
