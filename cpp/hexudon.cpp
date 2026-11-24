@@ -1448,8 +1448,25 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     }
     int bestRoot = 0;
     string info;
+    // Mọi gốc trùng nhau: beam không có gì để chọn, trước đây trả về ngay và bỏ không ~35% ngân sách.
+    // Dùng nốt thời gian cho một lần tìm nữa (salt khác) rồi lấy gốc có key tốt nhất, không chạy beam.
+    bool single = false;
+    if (L > 0 && roots.size() < 2) {
+        single = true;
+        double left = budget - elapsed() - 300.0 - ovh;
+        if (left > 500.0) {
+            auto more = expandState(cm, root, d, opt, left, opt.rcands, 700);
+            for (auto& m : more) {
+                bool dup = false;
+                for (auto& r : roots) if (r.sig == m.sig) dup = true;
+                if (!dup) roots.push_back(std::move(m));
+            }
+            for (int i = 1; i < (int)roots.size(); i++) if (roots[i].key > roots[bestRoot].key) bestRoot = i;
+            info += " single+" + to_string((int)roots.size() - 1);
+        }
+    }
     DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
-    if (L > 0 && roots.size() > 1) {
+    if (L > 0 && roots.size() > 1 && !single) {
         struct Node { MState st; int root; int d1; };
         vector<Node> nodes;
         vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
