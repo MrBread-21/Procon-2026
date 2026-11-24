@@ -1923,6 +1923,7 @@ int main(int argc, char** argv) {
         struct Job { int c, rep; };
         vector<Job> jobs;  // theo lượt trước: mọi đội hình đều có lượt 1 trước khi tới lượt 2
         for (int r = 0; r < reps; r++) for (size_t c = 0; c < cands.size(); c++) jobs.push_back({(int)c, r});
+        double jobMs = 0;  // pick: thời gian ước tính một trận; trận không kịp xong thì không bắt đầu
         if (mode == "pick") {
             double budgetMs = stod(arg(argc, argv, "--budget-ms", "20000"));
             g_deadline = progT0 + chrono::milliseconds((long long)max(500.0, budgetMs - 300.0));
@@ -1933,6 +1934,7 @@ int main(int argc, char** argv) {
             opt.terrMs = min(1500.0, 0.15 * perMatch);
             opt.dayMs = max(20.0, (perMatch * 0.8 - opt.terrMs) / D);
             opt.rbeam = 1; opt.beam = 1; opt.reserve = false; opt.autoMode = false; opt.cacheFile = "";
+            jobMs = 0.7 * perMatch;
             fprintf(stderr, "pick: %zu jobs, %d rounds, %.0f ms/match, day %.0f ms\n", jobs.size(), rounds, perMatch, opt.dayMs);
         }
         vector<MatchResult> out(jobs.size());
@@ -1944,6 +1946,7 @@ int main(int argc, char** argv) {
             th.emplace_back([&]() {
                 for (;;) {
                     if (pastDeadline()) break;
+                    if (jobMs > 0 && chrono::steady_clock::now() + chrono::milliseconds((long long)jobMs) > g_deadline) break;
                     int j = next++;
                     if (j >= (int)jobs.size()) break;
                     RunOpt o = opt; o.threads = 1; o.seed = opt.seed + jobs[j].rep * 17;
