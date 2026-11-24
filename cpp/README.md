@@ -81,6 +81,11 @@ Kết quả đo dưới đây là D, 1 lượt `day` 25 s/ngày, 7 luồng, khô
 
 Cấu hình khó không thua D ở map nào và U giữ tối đa ở mọi lượt. Q thấp hơn, nhưng xếp hạng theo U, rồi D, rồi Q.
 
+`--w-road` (phạt mỗi bước trên đường ở ngày đứng ngay trước ngày ngắn) giữ mặc định 0. Đo cùng chuẩn trên cấu hình khó:
+
+- seed 1 trên m28_q1 và gen_p28_1 với w = 1, 4, 16: mọi chênh lệch nằm trong nhiễu một lượt (±2–3 D), không có xu hướng theo w;
+- w = 1 trên 4 map p28 × 4 seed: tổng D 5069 so với 5065 khi w = 0 (5 hơn, 3 thua, 8 hoà), nhưng Q giảm 2,5–42 mỗi map.
+
 ### Khung cặp ngày ngắn bằng hai máy
 
 Máy B chạy:
