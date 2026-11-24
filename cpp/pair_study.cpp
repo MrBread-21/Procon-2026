@@ -1,5 +1,5 @@
 // Tối ưu chung 2 ngày ngắn liền nhau (mặc định ngày 7–8 của Q1) để kiểm tra khả thi "đủ loại cả 2 ngày".
-// Giả định lạc quan: xe xuất phát ở vị trí tuỳ ý, bỏ qua xăng/tiếp xăng; ngày a: mọi đường thông thoáng
+// Giả định lạc quan: xe xuất phát ở vị trí tuỳ ý, bỏ qua xăng/tiếp xăng (START=<file>: vị trí và xăng thật của từng xe); ngày a: mọi đường thông thoáng
 // (trừ ô bị ngày a chủ động tránh); ngày b: ô đường ngày a đi qua 1 bước -> "đông", >=2 bước -> "tắc".
 // Build: clang++ -std=c++17 -O3 -march=native -pthread -o pair_study pair_study.cpp
 // Chạy : ./pair_study problems/q1.txt 4 6 7 [seconds]   (P xe tuần tra, index ngày a, b — 0-based)
@@ -23,7 +23,10 @@ static vector<int> cellT, spotPos, daySteps;
 static vector<array<int, 6>> nbr;
 static const int DY[6] = {-1, -1, 0, 1, 1, 0}, DXE[6] = {0, 1, 1, 1, 0, -1}, DXO[6] = {-1, 0, 1, 0, -1, -1};
 
-struct Dist { vector<vector<int>> d, f; vector<vector<int>> pred; };
+struct Dist { vector<vector<int>> d, f; vector<vector<int>> pred; vector<vector<int>> sd, sf, spred; };
+// START=<file>: mỗi dòng "<ô> <xăng>" cho từng xe tuần tra (theo thứ tự xe) ở đầu ngày a. Rỗng = xuất phát tự do
+// tại spot đầu lộ trình và không xét xăng riêng từng xe (giả định lạc quan cũ).
+static vector<int> START_CELL, START_FUEL;
 static int FUELCAP = 0;
 static int EXEMPT1 = 0;  // >0: tổng xăng 2 ngày của mỗi xe phải <= FUELCAP
 // cost[c] = số bước khi rời ô c
@@ -53,6 +56,33 @@ static void allPairs(const vector<int>& cost, Dist& out) {
         }
     }
 }
+static void startDists(const vector<int>& cost, Dist& out) {
+    int n = START_CELL.size();
+    out.sd.assign(n, vector<int>(NS, 1 << 29)); out.sf.assign(n, vector<int>(NS, 1 << 29)); out.spred.assign(n, vector<int>(NC, -1));
+    vector<int> dist(NC);
+    for (int c = 0; c < n; c++) {
+        fill(dist.begin(), dist.end(), 1 << 29);
+        auto& pr = out.spred[c];
+        int src = START_CELL[c];
+        priority_queue<pair<int, int>, vector<pair<int, int>>, greater<>> pq;
+        dist[src] = 0; pq.push({0, src});
+        while (!pq.empty()) {
+            auto [k, u] = pq.top(); pq.pop();
+            if (k != dist[u]) continue;
+            for (int dd = 0; dd < 6; dd++) {
+                int v = nbr[u][dd]; if (v < 0) continue;
+                int nv = k + cost[u];
+                if (nv < dist[v]) { dist[v] = nv; pr[v] = u; pq.push({nv, v}); }
+            }
+        }
+        for (int t = 0; t < NS; t++) {
+            out.sd[c][t] = dist[spotPos[t]];
+            int fu = 0;
+            for (int x = spotPos[t]; x != src && pr[x] >= 0;) { int y = pr[x]; fu += cellT[y] == 0 ? 1 : 2; x = y; }
+            out.sf[c][t] = fu;
+        }
+    }
+}
 struct Part { vector<int> perm, cuts; };
 static bool CHAIN = true;
 // độ dài ngày b khi xe k phải xuất phát tại spot cuối của lộ trình ngày a của chính nó
@@ -70,10 +100,11 @@ static int maxLenChained(const Part& A, const Part& B, const Dist& DB, int* tota
     if (total) *total = tot;
     return mx;
 }
-static int maxLen(const Part& p, const Dist& D, int* total) {
+static int maxLen(const Part& p, const Dist& D, int* total, bool withStart = false) {
     int mx = 0, tot = 0, b = 0;
     for (int c = 0; c <= (int)p.cuts.size(); c++) {
         int e = c < (int)p.cuts.size() ? p.cuts[c] : NS, t = 0;
+        if (withStart && c < (int)D.sd.size() && b < e) t += D.sd[c][p.perm[b]];
         for (int i = b; i + 1 < e; i++) t += D.d[p.perm[i]][p.perm[i + 1]];
         mx = max(mx, t); tot += t; b = e;
     }
@@ -86,6 +117,8 @@ static vector<int> roadStays(const Part& p, const Dist& D, const vector<int>& co
     int b = 0;
     for (int c = 0; c <= (int)p.cuts.size(); c++) {
         int e = c < (int)p.cuts.size() ? p.cuts[c] : NS;
+        if (c < (int)D.spred.size() && b < e)
+            for (int x = spotPos[p.perm[b]]; x != START_CELL[c] && D.spred[c][x] >= 0;) { int y = D.spred[c][x]; if (cellT[y] == 1) st[y] += cost[y]; x = y; }
         for (int i = b; i + 1 < e; i++) {
             int s = p.perm[i], x = spotPos[p.perm[i + 1]];
             while (x != spotPos[s]) { int y = D.pred[s][x]; if (cellT[y] == 1) st[y] += cost[y]; x = y; }
@@ -96,11 +129,12 @@ static vector<int> roadStays(const Part& p, const Dist& D, const vector<int>& co
 }
 // phần xăng vượt FUELCAP, cộng trên các xe (ngày a + ngày b nối tiếp)
 static int fuelExcess(const Part& A, const Part& B, const Dist& DA, const Dist& DB) {
-    if (FUELCAP <= 0) return 0;
+    if (FUELCAP <= 0 && START_FUEL.empty()) return 0;
     int ex = 0, b = 0, mx = 0;
     vector<int> fa, endA;
     for (int c = 0; c <= (int)A.cuts.size(); c++) {
         int e = c < (int)A.cuts.size() ? A.cuts[c] : NS, f = 0;
+        if (c < (int)DA.sf.size() && b < e) f += DA.sf[c][A.perm[b]];
         for (int i = b; i + 1 < e; i++) f += DA.f[A.perm[i]][A.perm[i + 1]];
         fa.push_back(f); endA.push_back(A.perm[e - 1]); b = e;
     }
@@ -108,7 +142,8 @@ static int fuelExcess(const Part& A, const Part& B, const Dist& DA, const Dist& 
     for (int c = 0; c <= (int)B.cuts.size(); c++) {
         int e = c < (int)B.cuts.size() ? B.cuts[c] : NS, f = 0, prev = endA[c];
         for (int i = b; i < e; i++) { f += DB.f[prev][B.perm[i]]; prev = B.perm[i]; }
-        int e1 = max(0, fa[c] + f - FUELCAP);
+        int cap = c < (int)START_FUEL.size() ? START_FUEL[c] : FUELCAP;
+        int e1 = max(0, fa[c] + f - cap);
         ex += e1; mx = max(mx, e1); b = e;
     }
     return EXEMPT1 ? ex - mx : ex;  // EXEMPT1: 1 xe được tiếp xăng qua đêm (xe tiếp tế chờ ở điểm cuối ngày a của xe đó)
@@ -148,6 +183,15 @@ int main(int argc, char** argv) {
             nbr[p][d] = q;
         }
     }
+    if (getenv("START")) {
+        ifstream sf(getenv("START"));
+        int cell, fu;
+        while (sf >> cell >> fu) { START_CELL.push_back(cell); START_FUEL.push_back(fu); }
+        bool ok = (int)START_CELL.size() == P;
+        for (int c : START_CELL) if (c < 0 || c >= NC || cellT[c] == 3) ok = false;
+        if (!ok) { printf("START %s: cần %d dòng \"<ô> <xăng>\" hợp lệ, bỏ qua\n", getenv("START"), P); START_CELL.clear(); START_FUEL.clear(); }
+        else printf("start: vị trí và xăng thật của %d xe tuần tra\n", P);
+    }
     vector<int> roads; for (int c = 0; c < NC; c++) if (cellT[c] == 1) roads.push_back(c);
     int Sa = daySteps[da], Sb = daySteps[db];
     auto baseCost = [&](int c) { return cellT[c] == 0 ? 2 : cellT[c] == 2 ? 3 : 1; };
@@ -169,12 +213,13 @@ int main(int argc, char** argv) {
         auto rebuild = [&](const Part& A, const vector<uint8_t>& av, Dist& oDA, Dist& oDB) {
             for (int c = 0; c < NC; c++) ca[c] = av[c] ? 4 : baseCost(c);
             allPairs(ca, oDA);
+            if (!START_CELL.empty()) startDists(ca, oDA);
             vector<int> stays = roadStays(A, oDA, ca);
             for (int c = 0; c < NC; c++) cb[c] = cellT[c] != 1 ? baseCost(c) : (stays[c] >= jam ? 4 : stays[c] >= busy ? 2 : 1);
             allPairs(cb, oDB);
         };
         auto score = [&](const Part& A, const Part& B, const Dist& dA, const Dist& dB, int& mA, int& mB, int phase) {
-            int ta, tb; mA = maxLen(A, dA, &ta); mB = CHAIN ? maxLenChained(A, B, dB, &tb) : maxLen(B, dB, &tb);
+            int ta, tb; mA = maxLen(A, dA, &ta, true); mB = CHAIN ? maxLenChained(A, B, dB, &tb) : maxLen(B, dB, &tb);
             if (phase == 0) return 1000.0 * mA + ta;            // chỉ ngày a
             if (phase == 1) return 1000.0 * mB + tb;            // chỉ ngày b
             return 1000.0 * (max(0, mA - Sa) + max(0, mB - Sb)) + 10.0 * max(mA - Sa, mB - Sb) + 0.01 * (ta + tb)
@@ -236,6 +281,8 @@ int main(int argc, char** argv) {
             while (x != spotPos[s]) { int y = D.pred[s][x]; if (cellT[y] == 1) R[y] = 1; x = y; }
         };
         for (auto& v : A) for (size_t i = 0; i + 1 < v.size(); i++) walk(bestDA, v[i], v[i + 1], RA);
+        for (size_t k = 0; k < A.size() && k < bestDA.spred.size(); k++)
+            for (int x = spotPos[A[k].front()]; x != START_CELL[k] && bestDA.spred[k][x] >= 0;) { int y = bestDA.spred[k][x]; if (cellT[y] == 1) RA[y] = 1; x = y; }
         for (size_t k = 0; k < B.size(); k++) {
             int prev = A[k].back();
             for (int x : B[k]) { if (x != prev) walk(bestDB, prev, x, RB); prev = x; }
