@@ -12,10 +12,12 @@ nhanh một bài bằng tour Python trước; CppSession.choose() trả bài C++
     traffic <n>  + n dòng "<pos> <0|1|2>"
     stay1 <n>    + n dòng "<pos> <count>"   (lượt của riêng đội mình ngày d-1)
     stay2 <n>    + n dòng "<pos> <count>"   (ngày d-2)
-File ra của `day`: dòng `kinds`, `score`, NA dòng lệnh, dòng `stay p:c ...`. Mã thoát 0 là có kế hoạch.
+File ra của `day`: dòng `kinds`, `score`, `look L D Q`, NA dòng lệnh, dòng `stay p:c ...`. Mã thoát 0 là có
+kế hoạch. Máy B (portfolio) ghi bài cùng định dạng, thêm dòng đầu `state <mã băm file trạng thái>`.
 Binary thường chỉ nhận tối đa 64 điểm/loại (thoát mã 5): map lớn hơn dùng hexudon_big.exe.
 """
 
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -27,7 +29,29 @@ from .simulator import simulate_day
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
 DEFAULT_FLAGS = ("--auto", "1", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
-SKIP = ("kinds", "score", "day", "best", "stay")
+SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
+
+
+def state_digest(path):
+    """Mã băm file trạng thái: máy B ghi vào bài của mình để máy A chỉ nhận bài lập từ đúng trạng thái này."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+
+
+def peer_name(day):
+    """Tên file bài của máy B cho ngày `day` (0-based)."""
+    return f"day_{day + 1:02d}_seedB.txt"
+
+
+def read_info(path):
+    """Các dòng thông tin của file bài: {'look': (L, D, Q), 'state': mã băm} (thiếu thì không có khoá)."""
+    info = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[0] == "look":
+            info["look"] = tuple(int(x) for x in parts[1:])
+        elif len(parts) == 2 and parts[0] == "state":
+            info["state"] = parts[1]
+    return info
 
 
 def pair_name(a, b):
@@ -212,9 +236,10 @@ class CppSession:
     """Chạy `hexudon day` trong nền; result() đợi kết quả, choose(submitted) cho live.py."""
 
     def __init__(self, config, board, state, budget, folder, binary=None, threads=8, flags=None,
-                 keep_traffic=True):
+                 keep_traffic=True, peer_dir=None):
         self.board, self.state, self.keep_traffic = board, state, keep_traffic
         self.folder = Path(folder)
+        self.peer_dir = Path(peer_dir) if peer_dir else None
         problem = write_problem(config, self.folder)
         day = state.day
         self.state_path = self.folder / f"state_{day + 1:02d}.txt"
@@ -258,15 +283,66 @@ class CppSession:
         self.actions = actions if checked.valid else None
         return self.actions
 
+    def peer(self):
+        """Bài máy B cho đúng trạng thái hôm nay (portfolio theo ngày): (actions, look) hoặc None.
+
+        Không chờ: máy B dừng trước máy A (~4 s trước hạn), chưa có file thì thôi. Bỏ bài lập từ trạng thái khác
+        (mã băm không khớp), sai số dòng hoặc không hợp lệ theo simulator.
+        """
+        if self.peer_dir is None:
+            return None
+        path = self.peer_dir / peer_name(self.state.day)
+        try:
+            info = read_info(path)
+            if info.get("state") != state_digest(self.state_path):
+                return None
+            actions = read_actions(path, len(self.state.agents))
+        except (OSError, ValueError):
+            return None
+        checked = simulate_day(self.board, self.state, actions, self.board.day_steps[self.state.day])
+        return (actions, info.get("look")) if checked.valid else None
+
+    def best(self):
+        """Bài C++ tốt hơn giữa máy A và máy B: (actions, nguồn 'A'/'B', giá trị B hoặc None).
+
+        Xếp theo (U, D) sau hôm nay; hoà thì theo D, Q cộng dồn của nhánh beam (dòng look) khi hai bên nhìn
+        trước cùng số ngày, sau đó theo Q hôm nay. Bài máy A không có thì dùng bài máy B.
+        """
+        own = self.result()
+        steps = self.board.day_steps[self.state.day]
+
+        def key(actions, look, other_look):
+            r = simulate_day(self.board, self.state, actions, steps).state
+            same = look is not None and other_look is not None and look[0] == other_look[0] and look[0] > 0
+            return (len(r.brands), r.daily_sum) + ((look[1], look[2]) if same else ()) + (r.portions,)
+
+        try:  # lỗi bất ngờ ở phần máy B không được làm mất bài của máy A
+            theirs = self.peer()
+            if theirs is None:
+                return own, "A", None
+            peer_key = key(theirs[0], theirs[1], self.look())
+            if own is None:
+                return theirs[0], "B", list(peer_key)
+            own_key = key(own, self.look(), theirs[1])
+        except Exception:
+            return own, "A", None
+        return (theirs[0], "B", list(peer_key)) if peer_key > own_key else (own, "A", list(peer_key))
+
+    def look(self):
+        try:
+            return read_info(self.out_path).get("look")
+        except OSError:
+            return None
+
     def choose(self, submitted):
-        """Bài C++ nếu hôm nay không kém bài đã nộp ở (U, D).
+        """Bài C++ (máy A hoặc máy B) nếu hôm nay không kém bài đã nộp ở (U, D).
 
         C++ chọn theo nhiều ngày phía trước (beam, giữ đường cho ngày ngắn) nên có thể chấp nhận ít suất
         hơn hôm nay; chỉ chặn khi nó mất loại so với bài nhanh, vì U, D xếp trên Q.
         """
-        actions = self.result()
+        actions, source, peer_value = self.best()
         info = {"submitted_value": None, "best_value": None, "weights": "cpp",
-                "returncode": self.process.returncode}
+                "returncode": self.process.returncode, "source": source, "peer_value": peer_value}
         if actions is None:
             return None, info
         steps = self.board.day_steps[self.state.day]
