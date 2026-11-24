@@ -28,7 +28,9 @@ struct Dist { vector<vector<int>> d, f; vector<vector<int>> pred; vector<vector<
 // tại spot đầu lộ trình và không xét xăng riêng từng xe (giả định lạc quan cũ).
 static vector<int> START_CELL, START_FUEL;
 static int FUELCAP = 0;
-static int EXEMPT1 = 0;  // >0: tổng xăng 2 ngày của mỗi xe phải <= FUELCAP
+// FUELCAP > 0: tổng xăng 2 ngày của mỗi xe phải <= FUELCAP (xe đầy bình đầu ngày a), trừ EXEMPT1 xe vượt nhiều nhất
+// (EXEMPT1 = số xe tiếp tế: mỗi xe tiếp tế chờ ở điểm cuối ngày a của một xe để tiếp xăng qua đêm).
+static int EXEMPT1 = 0;
 // cost[c] = số bước khi rời ô c
 static void allPairs(const vector<int>& cost, Dist& out) {
     out.d.assign(NS, vector<int>(NS)); out.f.assign(NS, vector<int>(NS, 0)); out.pred.assign(NS, vector<int>(NC, -1));
@@ -130,8 +132,8 @@ static vector<int> roadStays(const Part& p, const Dist& D, const vector<int>& co
 // phần xăng vượt FUELCAP, cộng trên các xe (ngày a + ngày b nối tiếp)
 static int fuelExcess(const Part& A, const Part& B, const Dist& DA, const Dist& DB) {
     if (FUELCAP <= 0 && START_FUEL.empty()) return 0;
-    int ex = 0, b = 0, mx = 0;
-    vector<int> fa, endA;
+    int ex = 0, b = 0;
+    vector<int> fa, endA, over;
     for (int c = 0; c <= (int)A.cuts.size(); c++) {
         int e = c < (int)A.cuts.size() ? A.cuts[c] : NS, f = 0;
         if (c < (int)DA.sf.size() && b < e) f += DA.sf[c][A.perm[b]];
@@ -144,9 +146,11 @@ static int fuelExcess(const Part& A, const Part& B, const Dist& DA, const Dist& 
         for (int i = b; i < e; i++) { f += DB.f[prev][B.perm[i]]; prev = B.perm[i]; }
         int cap = c < (int)START_FUEL.size() ? START_FUEL[c] : FUELCAP;
         int e1 = max(0, fa[c] + f - cap);
-        ex += e1; mx = max(mx, e1); b = e;
+        ex += e1; over.push_back(e1); b = e;
     }
-    return EXEMPT1 ? ex - mx : ex;  // EXEMPT1: 1 xe được tiếp xăng qua đêm (xe tiếp tế chờ ở điểm cuối ngày a của xe đó)
+    sort(over.rbegin(), over.rend());
+    for (int i = 0; i < EXEMPT1 && i < (int)over.size(); i++) ex -= over[i];
+    return ex;
 }
 static void mutatePart(Part& p, mt19937_64& rng) {
     auto rnd = [&](int n) { return (int)(rng() % n); };
@@ -197,11 +201,13 @@ int main(int argc, char** argv) {
     auto baseCost = [&](int c) { return cellT[c] == 0 ? 2 : cellT[c] == 2 ? 3 : 1; };
     printf("pair study: day %d (S=%d) + day %d (S=%d), P=%d, busy/jam %d/%d, %.0fs x %u threads\n", da + 1, Sa, db + 1, Sb, P, busy, jam, secs,
            thread::hardware_concurrency());
-    mutex mu; double globalBest = 1e18; int gA = 0, gB = 0;
+    mutex mu; double globalBest = 1e18; int gA = 0, gB = 0, gFx = 0;
     Part bestA, bestB; vector<uint8_t> bestAv; Dist bestDA, bestDB;
     const char* outPath = argc > 7 ? argv[7] : nullptr;
     auto work = [&](int tid) {
-        mt19937_64 rng(1234567ULL * (tid + 1));
+        // SEED (biến môi trường, mặc định 0 = như cũ): đổi seed để nhiều tiến trình/lần chạy không lặp cùng quỹ đạo SA
+        uint64_t seedEnv = getenv("SEED") ? strtoull(getenv("SEED"), nullptr, 10) : 0;
+        mt19937_64 rng(1234567ULL * (tid + 1) + 0x9E3779B97F4A7C15ULL * seedEnv);
         // trạng thái: partition ngày a, partition ngày b, tập ô ngày a tránh
         Part pa, pb;
         pa.perm.resize(NS); iota(pa.perm.begin(), pa.perm.end(), 0); shuffle(pa.perm.begin(), pa.perm.end(), rng);
@@ -258,7 +264,7 @@ int main(int argc, char** argv) {
                 int fx = fuelExcess(pa, pb, DA, DB);
                 double v = 1000.0 * (max(0, mA - Sa) + max(0, mB - Sb)) + 10.0 * max(mA - Sa, mB - Sb) + 300.0 * fx;
                 printf("  thread %d: fuel excess %d\n", tid, fx);
-                if (v < globalBest) { globalBest = v; gA = mA; gB = mB; bestA = pa; bestB = pb; bestAv = avoid; bestDA = DA; bestDB = DB; }
+                if (v < globalBest) { globalBest = v; gA = mA; gB = mB; gFx = fx; bestA = pa; bestB = pb; bestAv = avoid; bestDA = DA; bestDB = DB; }
                 printf("  thread %d: day a %d, day b %d\n", tid, mA, mB);
             }
         }
@@ -307,6 +313,8 @@ int main(int argc, char** argv) {
         rename(tmpPath.c_str(), outPath);
         printf("saved %s (roads A %d, B %d)\n", outPath, (int)count(RA.begin(), RA.end(), 1), (int)count(RB.begin(), RB.end(), 1));
     }
-    printf("best: day %d needs %d steps (have %d), day %d needs %d steps (have %d) -> %s\n", da + 1, gA, Sa, db + 1, gB, Sb,
-           (gA <= Sa && gB <= Sb) ? "KHẢ THI (trong giả định lạc quan)" : "KHÔNG khả thi trong giả định lạc quan");
+    // xăng là phạt mềm khi tìm kiếm; kết luận khả thi đòi không vượt xăng (khi có FUELCAP/START)
+    printf("best: day %d needs %d steps (have %d), day %d needs %d steps (have %d), fuel excess %d -> %s\n", da + 1, gA, Sa,
+           db + 1, gB, Sb, gFx,
+           (gA <= Sa && gB <= Sb && gFx == 0) ? "KHẢ THI (trong giả định lạc quan)" : "KHÔNG khả thi trong giả định lạc quan");
 }
