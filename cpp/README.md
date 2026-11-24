@@ -63,14 +63,23 @@ Trạng thái đường hôm nay lấy đúng giá trị máy chủ trả về. 
 
 ### Chế độ khó và dễ (`--auto 1`)
 
-Cấu hình khó gồm đặt trước đường (`--reserve 1`) và `--horizon 2`. Chương trình chỉ dùng cấu hình khó khi đã nạp được khung cặp ngày ngắn qua `--pair` hoặc `--pair-wait`. Còn lại, chương trình dùng cấu hình dễ: `--horizon 1`, không đặt trước đường.
+Cấu hình khó gồm đặt trước đường (`--reserve 1`) và `--horizon 2`. Cấu hình dễ là `--horizon 1`, không đặt trước đường. `--auto 1` luôn dùng cấu hình khó, dù có nạp được khung cặp ngày ngắn (`--pair`, `--pair-wait`) hay không.
 
-Ở 25 s/ngày, kết quả đo như sau:
+Kết quả đo dưới đây là D, 1 lượt `day` 25 s/ngày, 7 luồng, không có khung (trừ dòng Q4 có khung):
 
-| Câu | Cấu hình khó | Cấu hình dễ |
-|---|---|---|
-| Q4 | 320, có khung cặp ngày | 317–318 |
-| Q1 | 312–313, không có khung, Q kém hơn | 312 |
+| Map | Số seed | Cấu hình khó | Cấu hình dễ | Q khó − dễ |
+|---|---|---|---|---|
+| m28_q1 | 4 | 313,25 | 312,0 | −23 |
+| gen_p28_0 | 4 | 320,0 | 319,25 | −19,5 |
+| gen_p28_1 | 4 | 314,25 | 313,25 | −6,25 |
+| m28_q4 | 4 | 318,75 | 318,0 | −11 |
+| gen_lowfuel_1 | 2 | 256,5 | 253,0 | −2 |
+| gen_old_0 | 2 | 200,0 | 199,5 | −18,5 |
+| edge_na8_d7_s45 | 2 | 224,0 | 224,0 | −25,5 |
+| gen_small_0 | 2 | 70,0 | 70,0 | +3,5 |
+| Q4, có khung | 1 | 320 | 317–318 | |
+
+Cấu hình khó không thua D ở map nào và U giữ tối đa ở mọi lượt. Q thấp hơn, nhưng xếp hạng theo U, rồi D, rồi Q.
 
 ### Khung cặp ngày ngắn bằng hai máy
 

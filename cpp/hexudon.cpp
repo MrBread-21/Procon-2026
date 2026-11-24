@@ -1348,11 +1348,13 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         }
     }
     if (opt.autoMode) {
-        // Đo ở 25 s/ngày (Q1, Q4) và bench 36 map ở 2 s/ngày: đặt trước đường chỉ có lợi khi có khung cặp ngày
-        // ngắn (Q4 +2–3 D); không có khung thì cấu hình dễ (horizon 1, không đặt trước) ngang D và hơn Q.
-        opt.reserve = !frames.empty();
-        opt.horizon = opt.reserve ? 2 : 1;
-        fprintf(stderr, "  auto: %s\n", opt.reserve ? "HARD (có khung cặp ngày)" : "easy");
+        // Luôn HARD (đặt trước đường, horizon 2), có hay không có khung cặp ngày. Đo 1 lượt day 25 s/ngày, 7 luồng,
+        // không khung: m28_q1/gen_p28_0/gen_p28_1/m28_q4 × 4 seed tổng D 5065 vs dễ 5050 (9 hơn, 2 thua, 5 hoà);
+        // gen_lowfuel_1 +3,5 D, gen_old_0 +0,5, edge_na8_d7_s45 và gen_small_0 hoà (2 seed). U max mọi lượt.
+        // Đổi lại Q thấp hơn ~6–23/map; vì xếp U→D→Q nên D quyết định. Có khung: Q4 320 vs dễ 317–318.
+        opt.reserve = true;
+        opt.horizon = 2;
+        fprintf(stderr, "  auto: HARD (%s khung cặp ngày)\n", frames.empty() ? "không" : "có");
     }
     if (opt.reserve) {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
