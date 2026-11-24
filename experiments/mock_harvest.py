@@ -4,7 +4,8 @@
 
 Chỉ gửi GET. Mỗi --every giây đọc trạng thái mọi câu; câu nào sang 'finished' thì đọc ngay /api/game/result
 và trạng thái từng đội (số ngày nộp, xăng còn lại, xe tiếp tế = xe không có xăng) trước khi câu tự reset.
-Ghi results/mock_rounds/harvest.jsonl (đầy đủ) và harvest.txt (một dòng mỗi vòng có đội nộp bài),
+Ghi results/mock_rounds/harvest.jsonl (đầy đủ), harvest.txt (một dòng mỗi vòng có đội nộp bài) và
+harvest_days.jsonl (tổng suất/loại/xăng mỗi đội sau từng ngày),
 kèm % Q so với cận trên của đội hình 1 xe tiếp tế tốt nhất (cận chỉ là mốc so sánh, không ai vượt được).
 """
 import argparse
@@ -27,7 +28,7 @@ OUT = ROOT / "results" / "mock_rounds"
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--match", type=int, default=14)
-    parser.add_argument("--every", type=float, default=20.0)
+    parser.add_argument("--every", type=float, default=8.0)
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
     match = next(m for m in list_matches(api) if m["id"] == args.match)
@@ -36,6 +37,7 @@ def main():
     questions = {q["name"]: q["id"] for q in match["questions"]}
     bounds = {}
     last = {name: None for name in questions}
+    seen_day = {}
     OUT.mkdir(parents=True, exist_ok=True)
     text = (OUT / "harvest.txt").open("a", encoding="utf-8")
     text.write(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu thu, trận {args.match}\n")
@@ -47,6 +49,22 @@ def main():
             except Exception:
                 continue
             status = state.get("status")
+            # Mỗi lần máy chủ sang ngày mới: chụp tổng suất, số loại và xăng của mọi đội đã nộp bài,
+            # để so từng ngày (đội nào hơn ở ngày ngắn/dài, đầu/cuối trận).
+            day = state.get("day")
+            if status in ("in_progress", "finished") and day is not None and day >= 1 and seen_day.get(name) != day:
+                snap = {str(t): {"days_submitted": v.get("days_submitted"), "servings": v.get("total_servings"),
+                                 "types": len(v.get("distinct_types") or []),
+                                 "fuel": [a.get("fuel") for a in v.get("agents", [])]}
+                        for t, v in state.get("teams", {}).items() if v.get("days_submitted")}
+                if snap:
+                    with (OUT / "harvest_days.jsonl").open("a", encoding="utf-8") as handle:
+                        handle.write(json.dumps({"time": datetime.now().strftime("%d/%m %H:%M:%S"),
+                                                 "question": name, "day": day, "status": status,
+                                                 "teams": snap}, ensure_ascii=False) + "\n")
+                seen_day[name] = day
+            if status == "selecting_agents":
+                seen_day[name] = None
             if status == "finished" and last[name] != "finished":
                 try:
                     detail = api.request("GET", "/api/game/result", game_id=gid, timeout=10)["detail"]
