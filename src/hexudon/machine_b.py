@@ -1,13 +1,23 @@
-"""Máy B (máy phụ) khi thi: tính khung cặp ngày ngắn rồi gửi sang máy A. Chỉ gửi GET, không nộp bài.
+"""Máy B (máy phụ) khi thi: tính khung cặp ngày ngắn và (tuỳ chọn) lập bài dự phòng mỗi ngày. Chỉ GET, không nộp.
 
-python -X utf8 -m hexudon.machine_b <game_id> --dest "\\\\MAY-A\\hexudon\\results\\live\\<game>_<team>\\cpp"
+python -X utf8 -m hexudon.machine_b <game_id> --dest "\\\\MAY-A\\hexudon\\results\\live\\<game>_<team>\\cpp" [--portfolio]
 
+Khung cặp ngày ngắn:
 1. Đọc config; `hexudon pairs` cho biết cặp ngày ngắn (a, b) và hạn chót (đầu ngày `deadline`). Cặp chỉ
    phụ thuộc daySteps, nên bắt đầu ngay với P = số xe - 1, không đợi máy A chọn xe (thêm ~30 s).
 2. Theo dõi đội hình máy A chọn (/api/game/state); P thật khác thì dừng và tính lại khung.
-3. Lần lượt từng cặp theo hạn chót: pair_study với toàn bộ nhân tới sát hạn chót (trừ --margin giây).
+3. Lần lượt từng cặp theo hạn chót: pair_study tới sát hạn chót (trừ --margin giây).
 4. Chép sang --dest/pair_<a>_<b>.txt (ghi .tmp rồi đổi tên); client máy A truyền mọi file khung đã có
    qua --pair-wait ở mỗi lần gọi `day`. Khung "KHÔNG khả thi" hoặc cặp không còn 60 s thì bỏ.
+
+Portfolio theo ngày (--portfolio, vẫn là một lượt chạy của trận):
+5. Mỗi ngày máy A ghi trạng thái thật vào --dest/state_XX.txt (.tmp rồi đổi tên). Máy B đọc đúng file đó (cả
+   lượt đứng trên đường của đội mình hai ngày trước, thứ máy B không tự biết), GET hạn ngày, chạy `hexudon day`
+   với seed khác tới còn --peer-margin giây trước hạn, rồi ghi --dest/day_XX_seedB.txt (dòng đầu
+   `state <mã băm trạng thái>`). Máy A chạy với --peer-dir <thư mục đó>: sau khi C++ của mình xong thì
+   chọn bài tốt hơn giữa hai máy rồi nộp.
+6. Khi pair_study đang chạy, portfolio chỉ dùng --portfolio-threads luồng (khung cặp ngày ưu tiên); còn lại dùng
+   toàn bộ --threads.
 """
 
 import argparse
@@ -16,9 +26,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
-from .cpp_bridge import ROOT, pair_name, short_pairs, write_problem
+from .cpp_bridge import (DEFAULT_FLAGS, ROOT, binary_for, pair_files, pair_name, peer_name, short_pairs,
+                         state_digest, write_problem)
 from .live_api import LiveAPI
 
 
@@ -40,6 +52,159 @@ def seconds_until_day(state, config, day):
     return left + sum(secs[current + 1:day])
 
 
+def log(message):
+    print(message, flush=True)
+
+
+def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, busy):
+    """Lần lượt từng cặp theo hạn chót; mỗi cặp dùng thời gian tới sát hạn của nó (tính lại sau cặp trước).
+
+    Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó). `busy` bật khi pair_study chạy.
+    """
+    env = dict(os.environ, THREADS=str(threads))
+    for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
+        patrols = actual_patrols() or patrols
+        name = pair_name(a, b)
+        out = work / name
+        while True:
+            state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
+            budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
+            if budget < 60:
+                log(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; bỏ qua.")
+                break
+            log(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}: pair_study P={patrols}, "
+                f"{budget:.0f} s, {threads} luồng.")
+            if out.exists():
+                out.unlink()
+            log_path = work / (name + ".log")
+            with open(log_path, "w", encoding="utf-8") as pair_log:
+                busy.set()
+                proc = subprocess.Popen([str(Path(args.pair_bin).resolve()), str(work / "problem.txt"), str(patrols),
+                                         str(a), str(b), str(int(budget)), "1", str(out)],
+                                        stdout=pair_log, stderr=subprocess.STDOUT, env=env)
+                restart = False
+                try:
+                    while proc.poll() is None:
+                        time.sleep(2)
+                        real = actual_patrols()
+                        if real is not None and real != patrols:
+                            log(f"Máy A chọn {real} xe tuần tra (không phải {patrols}); tính lại khung.")
+                            proc.kill()
+                            proc.wait()
+                            patrols, restart = real, True
+                            break
+                finally:
+                    busy.clear()
+            if restart:
+                continue
+            output = log_path.read_text(encoding="utf-8", errors="replace")
+            log(output[-300:])
+            if not out.exists() or "KHÔNG" in output:
+                log(f"Cặp ngày {a + 1}-{b + 1}: khung không khả thi hoặc lỗi; không gửi.")
+                break
+            tmp = dest / (name + ".tmp")
+            shutil.copyfile(out, tmp)
+            os.replace(tmp, dest / name)
+            log(f"Đã gửi khung sang {dest / name}.")
+            break
+
+
+def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags):
+    """Một ngày portfolio: lập bài từ trạng thái `text` (file máy A), ghi dest/day_XX_seedB.txt.
+
+    Khung cặp ngày lấy từ dest (chỉ khung khả thi đã gửi máy A: hai máy dùng cùng khung). Trả dòng score hoặc None.
+    """
+    state_path = folder / f"state_{day + 1:02d}.txt"
+    state_path.write_bytes(text)
+    if not (folder / "cache.bin").exists() and (dest / "cache.bin").exists():
+        try:
+            shutil.copyfile(dest / "cache.bin", folder / "cache.bin")
+        except OSError:  # không chép được: `day` tự chia vùng trong giới hạn thời gian
+            pass
+    out = folder / f"cpp_{day + 1:02d}.txt"
+    if out.exists():
+        out.unlink()
+    cmd = [str(binary), "day", str(problem), str(state_path), str(out), "--budget-ms", str(int(budget * 1000)),
+           "--threads", str(threads), "--cache", str(folder / "cache.bin"), "--warm", str(folder / "warm.txt"), *flags]
+    frames = pair_files(dest)
+    if frames:
+        cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
+    with open(folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8") as day_log:
+        proc = subprocess.Popen(cmd, stdout=day_log, stderr=subprocess.STDOUT)
+        try:
+            proc.wait(timeout=budget + 1.5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    if proc.returncode != 0 or not out.exists():
+        return None
+    body = f"state {state_digest(state_path)}\n" + out.read_text(encoding="utf-8")
+    tmp = dest / (peer_name(day) + ".tmp")
+    tmp.write_text(body, encoding="utf-8")
+    os.replace(tmp, dest / peer_name(day))
+    return next((line for line in body.splitlines() if line.startswith("score")), "score ?")
+
+
+def portfolio_loop(api, args, config, dest, folder, busy):
+    """Mỗi ngày: đọc trạng thái máy A ghi, lập bài bằng `hexudon day` (seed khác), ghi bài sang --dest.
+
+    Cache phân vùng: chép cache.bin máy A đã dựng (`prep` lúc chọn xe, cùng đề và đội hình) thay vì tự dựng.
+    """
+    days = len(config["daySteps"])
+    secs = config.get("daySeconds") or [30] * days
+    problem = write_problem(config, folder)
+    binary = binary_for(config, args.bin)
+    flags = list(DEFAULT_FLAGS) + ["--seed", str(args.seed)]
+    day, idle = 0, time.monotonic()
+    while day < days:
+        # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua
+        later = next((d for d in range(days - 1, day, -1) if (dest / f"state_{d + 1:02d}.txt").exists()), None)
+        if later is not None:
+            day = later
+            continue
+        path = dest / f"state_{day + 1:02d}.txt"
+        if not path.exists():
+            if time.monotonic() - idle > 120:
+                idle = time.monotonic()
+                try:
+                    if api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10).get("status") in (
+                            "finished", "ended", "completed"):
+                        log("Portfolio: trận đã kết thúc.")
+                        return
+                except Exception:  # mạng chập chờn: hỏi lại lần sau
+                    pass
+            time.sleep(0.2)
+            continue
+        idle = time.monotonic()
+        text = path.read_bytes()
+        asked = time.monotonic()
+        try:
+            remote = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=5)
+        except Exception:
+            remote = {}
+        if remote.get("status") in ("finished", "ended", "completed"):
+            log("Portfolio: trận đã kết thúc.")
+            return
+        if isinstance(remote.get("day"), int) and remote["day"] > day:
+            day += 1  # trạng thái cũ: ngày này đã qua
+            continue
+        left = remote.get("day_deadline_in") if remote.get("day") == day else None
+        if left is None:
+            left = secs[day] - 1.0  # không rõ hạn (Practice, mất mạng): ước theo config
+        budget = left - args.peer_margin - (time.monotonic() - asked)
+        if budget < 2:
+            log(f"Portfolio ngày {day + 1}: chỉ còn {left:.1f} s; bỏ qua.")
+            day += 1
+            continue
+        threads = args.portfolio_threads if busy.is_set() else args.threads
+        score = peer_day(binary, problem, text, day, folder, dest, budget, threads, flags)
+        if score:
+            log(f"Portfolio ngày {day + 1}: {score}, {budget:.1f} s, {threads} luồng -> {dest / peer_name(day)}.")
+        else:
+            log(f"Portfolio ngày {day + 1}: solver không có bài.")
+        day += 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("game_id")
@@ -53,28 +218,27 @@ def main():
     parser.add_argument("--max-seconds", type=float, default=300.0)
     parser.add_argument("--work", default=str(ROOT / "results" / "machine_b"))
     parser.add_argument("--poll", type=float, default=1.0)
+    parser.add_argument("--portfolio", action="store_true",
+                        help="Mỗi ngày lập thêm một bài bằng seed khác cho máy A chọn (máy A chạy với --peer-dir)")
+    parser.add_argument("--portfolio-threads", type=int, default=None,
+                        help="Luồng cho portfolio khi pair_study đang chạy (mặc định 1/3 --threads)")
+    parser.add_argument("--peer-margin", type=float, default=4.0,
+                        help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở 3 s)")
+    parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
     args = parser.parse_args()
+    if args.portfolio_threads is None:
+        args.portfolio_threads = max(2, args.threads // 3)
     api = LiveAPI(args.env, args.base_url)
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     config = api.request("GET", "/api/game/config", game_id=args.game_id, timeout=10)
     write_problem(config, work)
     cars = len(config["agents"])
-    # Có cặp ngày ngắn hay không chỉ phụ thuộc daySteps; đội hình chỉ quyết định số xe tuần tra P.
-    # Bắt đầu ngay với đội hình giả 1 xe tiếp tế (P = số xe - 1, pick gần như luôn chọn vậy), không đợi A
-    # chọn xe: thêm ~30 s cho pair_study. Khi biết đội hình thật mà P khác thì chạy lại với P đúng.
-    guess = [1] + [0] * (cars - 1) if cars > 1 else [0]
-    pairs = short_pairs(config, guess, work, binary=args.bin)
-    if not pairs:
-        print("Không có cặp ngày ngắn cần khung; máy B rảnh.", flush=True)
-        return
-    print(f"Cặp ngày ngắn: {[(a + 1, b + 1) for a, b, _, _ in pairs]}; bắt đầu ngay với P = {cars - 1}.", flush=True)
     dest = Path(args.dest)
     dest.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, THREADS=str(args.threads))
     kinds = None
 
-    def actual_patrols():
+    def actual_kinds():
         nonlocal kinds
         if kinds is None:
             try:
@@ -82,54 +246,35 @@ def main():
             except Exception:  # mạng chập chờn: thử lại lần sau
                 return None
             if kinds:
-                print("Đội hình máy A đã chọn:", kinds, flush=True)
-        return kinds.count(0) if kinds else None
+                log(f"Đội hình máy A đã chọn: {kinds}")
+        return kinds
 
-    # Lần lượt từng cặp theo hạn chót; mỗi cặp dùng thời gian tới sát hạn của nó (tính lại sau cặp trước).
-    # Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó).
-    for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
-        patrols = actual_patrols() or patrols
-        name = pair_name(a, b)
-        out = work / name
-        while True:
-            state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
-            budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
-            if budget < 60:
-                print(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; "
-                      "bỏ qua.", flush=True)
-                break
-            print(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}: pair_study P={patrols}, "
-                  f"{budget:.0f} s, {args.threads} luồng.", flush=True)
-            if out.exists():
-                out.unlink()
-            log_path = work / (name + ".log")
-            log = open(log_path, "w", encoding="utf-8")
-            proc = subprocess.Popen([str(Path(args.pair_bin).resolve()), str(work / "problem.txt"), str(patrols),
-                                     str(a), str(b), str(int(budget)), "1", str(out)],
-                                    stdout=log, stderr=subprocess.STDOUT, env=env)
-            restart = False
-            while proc.poll() is None:
-                time.sleep(2)
-                real = actual_patrols()
-                if real is not None and real != patrols:
-                    print(f"Máy A chọn {real} xe tuần tra (không phải {patrols}); tính lại khung.", flush=True)
-                    proc.kill()
-                    proc.wait()
-                    patrols, restart = real, True
-                    break
-            log.close()
-            if restart:
-                continue
-            output = log_path.read_text(encoding="utf-8", errors="replace")
-            print(output[-300:], flush=True)
-            if not out.exists() or "KHÔNG" in output:
-                print(f"Cặp ngày {a + 1}-{b + 1}: khung không khả thi hoặc lỗi; không gửi.", flush=True)
-                break
-            tmp = dest / (name + ".tmp")
-            shutil.copyfile(out, tmp)
-            os.replace(tmp, dest / name)
-            print(f"Đã gửi khung sang {dest / name}.", flush=True)
-            break
+    def actual_patrols():
+        found = actual_kinds()
+        return found.count(0) if found else None
+
+    # Có cặp ngày ngắn hay không chỉ phụ thuộc daySteps; đội hình chỉ quyết định số xe tuần tra P.
+    # Bắt đầu ngay với đội hình giả 1 xe tiếp tế (P = số xe - 1, pick gần như luôn chọn vậy), không đợi A
+    # chọn xe: thêm ~30 s cho pair_study. Khi biết đội hình thật mà P khác thì chạy lại với P đúng.
+    guess = [1] + [0] * (cars - 1) if cars > 1 else [0]
+    pairs = short_pairs(config, guess, work, binary=args.bin)
+    busy = threading.Event()
+    pair_threads = max(1, args.threads - args.portfolio_threads) if args.portfolio else args.threads
+    worker = None
+    if pairs:
+        log(f"Cặp ngày ngắn: {[(a + 1, b + 1) for a, b, _, _ in pairs]}; bắt đầu ngay với P = {cars - 1}.")
+        worker = threading.Thread(target=pair_loop, daemon=True,
+                                  args=(api, args, config, work, dest, pairs, pair_threads, actual_patrols, busy))
+        worker.start()
+    elif not args.portfolio:
+        log("Không có cặp ngày ngắn cần khung; máy B rảnh.")
+        return
+    if args.portfolio:
+        log(f"Portfolio: seed {args.seed}, {args.threads} luồng ({args.portfolio_threads} khi pair_study chạy), "
+            f"dừng trước hạn ngày {args.peer_margin} s; ghi bài vào {dest}.")
+        portfolio_loop(api, args, config, dest, work / "portfolio", busy)
+    if worker is not None:
+        worker.join()
 
 
 if __name__ == "__main__":
