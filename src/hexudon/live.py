@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, binary_for, pick_kinds, prepare
+from .cpp_bridge import CppSession, PairWorker, binary_for, pick_kinds, prepare
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +27,7 @@ ENDPOINTS = {'practice': '/api/game/practice/actions', 'timed': '/api/game/actio
 # Trận tính giờ: kiểm tra bài tốt nhất mỗi CHECK_EVERY giây; nộp lại giữa ngày cách nhau ít nhất
 # MIN_GAP giây, tối đa MID_SUBMITS lần (cùng bài nhanh và bài cuối: tối đa 5 lần nộp/ngày).
 CHECK_EVERY, MIN_GAP, MID_SUBMITS = 2.0, 5.0, 3
+CPP_MARGIN = 3.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST)
 
 
 def detect_mode(requested, game_id, remote, day_info=None):
@@ -287,6 +288,16 @@ class MatchRunner:
             if left > 2. and prepare(self.config, kinds, self.folder/'cpp', binary=self.cpp.get('bin'),
                                      timeout=min(8., left)):
                 print('Solver C++ đã dựng cache phân vùng.', flush=True)
+            if self.cpp.get('single') and deadline is not None:
+                # Chế độ một máy: tính khung cặp ngày ngắn trong nền bằng một nửa số luồng; day dùng nửa còn
+                # lại cho tới khi khung xong (hoặc không có cặp nào thì dùng toàn bộ ngay).
+                seconds = self.config.get('daySeconds') or [30.]*len(board.day_steps)
+                opening = deadline
+                starts_at = lambda d: opening + sum(seconds[:d])
+                self.pair_threads = max(1, self.cpp.get('threads', 8)//2)
+                self.pair_worker = PairWorker(self.config, kinds, self.folder/'cpp', starts_at, self.pair_threads,
+                                              binary=self.cpp.get('bin'), log=lambda m: print(m, flush=True))
+                self.pair_worker.start()
 
     def run(self):
         config, board, completed, last_notice = None, None, 0, None
@@ -518,10 +529,16 @@ class MatchRunner:
         Không staged (Practice / chạy thử): chờ C++ rồi dùng luôn; C++ lỗi thì về tour Python.
         Trả (actions, metrics, budget đã dùng cho bài đầu) hoặc (None, None, budget) để đi nhánh cũ.
         """
-        cpp_budget = max(1.0, budget - 1.5)  # bài nhanh đã nộp làm dự phòng; C++ nộp lại ~24–25 s
+        # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
+        # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST), thay vì dừng sớm reserve+1,5 s.
+        cpp_budget = max(1.0, budget + self.reserve - CPP_MARGIN)
+        threads = self.cpp.get('threads', 8)
+        worker = getattr(self, 'pair_worker', None)
+        if worker is not None and worker.is_alive():
+            threads = max(1, threads-self.pair_threads)  # chế độ một máy: nhường luồng cho khung cặp ngày
         try:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
-                                 binary=self.cpp.get('bin'), threads=self.cpp.get('threads', 8),
+                                 binary=self.cpp.get('bin'), threads=threads,
                                  flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'))
         except Exception as error:
             print(f'Không chạy được solver C++ ({type(error).__name__}: {error}); dùng tour Python.', flush=True)
@@ -749,6 +766,8 @@ def main():
     parser.add_argument('--cpp-bin',help='Đường dẫn solver C++ (mặc định cpp/hexudon.exe)')
     parser.add_argument('--cpp-threads',type=int,default=max(1,(os.cpu_count() or 2)-1),
                         help='Số luồng cho solver C++')
+    parser.add_argument('--single-machine',action='store_true',
+                        help='Chỉ một máy: tự tính khung cặp ngày ngắn trong nền bằng nửa số luồng C++')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
@@ -785,7 +804,8 @@ def main():
         parser.error('ID trận không hợp lệ; chỉ nhập ID, không nhập toàn bộ URL.')
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
-    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split()} if args.algorithm=='cpp' else None
+    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),
+         'single':args.single_machine} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')
     if (args.seconds is not None and args.seconds<=0) or args.reserve<1 or args.poll<=0 or (

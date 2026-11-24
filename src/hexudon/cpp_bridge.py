@@ -18,6 +18,7 @@ Binary thường chỉ nhận tối đa 64 điểm/loại (thoát mã 5): map l�
 
 from pathlib import Path
 import subprocess
+import threading
 import time
 
 from .simulator import simulate_day
@@ -159,6 +160,53 @@ def short_pairs(config, kinds, folder, binary=None, timeout=10.0):
     return found
 
 
+class PairWorker(threading.Thread):
+    """Chế độ một máy: tính khung cặp ngày ngắn trong nền trên chính máy thi.
+
+    starts_at(day) -> thời điểm monotonic bắt đầu ngày `day` (0-based). Mỗi cặp chạy pair_study với
+    `threads` luồng tới sát hạn chót (trừ margin); cặp không còn ≥ min_seconds thì bỏ. Khung ghi thẳng vào
+    thư mục cpp (pair_study ghi .tmp rồi đổi tên), CppSession nạp ở lần gọi day kế tiếp.
+    """
+
+    def __init__(self, config, kinds, folder, starts_at, threads, binary=None, pair_binary=None,
+                 margin=8.0, min_seconds=45.0, max_seconds=300.0, log=print):
+        super().__init__(daemon=True)
+        self.config, self.kinds, self.folder = config, kinds, Path(folder)
+        self.starts_at, self.threads, self.margin = starts_at, threads, margin
+        self.min_seconds, self.max_seconds, self.log = min_seconds, max_seconds, log
+        self.binary = binary
+        self.pair_binary = Path(pair_binary or DEFAULT_BIN.with_name("pair_study.exe")).resolve()
+        self.process = None
+
+    def run(self):
+        import os
+        problem = write_problem(self.config, self.folder)
+        pairs = sorted(short_pairs(self.config, self.kinds, self.folder, binary=self.binary), key=lambda p: p[2])
+        if not pairs:
+            self.log("Một máy: đề không có cặp ngày ngắn; solver dùng toàn bộ luồng.")
+            return
+        for a, b, deadline, patrols in pairs:
+            budget = min(self.max_seconds, self.starts_at(deadline) - time.monotonic() - self.margin)
+            if budget < self.min_seconds:
+                self.log(f"Một máy: cặp ngày {a + 1}-{b + 1} chỉ còn {budget:.0f} s trước hạn chót; bỏ qua.")
+                continue
+            self.log(f"Một máy: tính khung cặp ngày {a + 1}-{b + 1} trong {budget:.0f} s, {self.threads} luồng.")
+            out = self.folder / pair_name(a, b)
+            with open(self.folder / (pair_name(a, b) + ".log"), "w", encoding="utf-8") as log:
+                self.process = subprocess.Popen([str(self.pair_binary), str(problem), str(patrols), str(a), str(b),
+                                                 str(int(budget)), "1", str(out)], stdout=log,
+                                                stderr=subprocess.STDOUT,
+                                                env=dict(os.environ, THREADS=str(self.threads)))
+                try:
+                    self.process.wait(timeout=budget + 20)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+            text = (self.folder / (pair_name(a, b) + ".log")).read_text(encoding="utf-8", errors="replace")
+            if "KHÔNG" in text and out.exists():
+                out.unlink()  # khung không khả thi: không để solver nạp
+            self.log(f"Một máy: khung cặp ngày {a + 1}-{b + 1} {'đã có' if out.exists() else 'không khả thi'}.")
+
+
 class CppSession:
     """Chạy `hexudon day` trong nền; result() đợi kết quả, choose(submitted) cho live.py."""
 
@@ -173,7 +221,7 @@ class CppSession:
         self.state_path.write_text(state_text(state), encoding="utf-8")
         if self.out_path.exists():
             self.out_path.unlink()
-        self.until = time.time() + budget + 1.5
+        self.until = time.time() + budget + 1.0
         flags = list(DEFAULT_FLAGS if flags is None or not len(flags) else flags)
         cmd = [str(binary_for(config, binary)), "day", str(problem), str(self.state_path), str(self.out_path),
                "--budget-ms", str(int(budget * 1000)), "--threads", str(threads),

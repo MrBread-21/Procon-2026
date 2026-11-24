@@ -134,6 +134,7 @@ def main():
     parser.add_argument("--algorithm", choices=["tour", "cpp"], default="tour")
     parser.add_argument("--cpp-bin", help="Solver C++ (mặc định cpp/hexudon.exe)")
     parser.add_argument("--cpp-threads", type=int, default=4)
+    parser.add_argument("--single-machine", action="store_true", help="Chế độ một máy: khung cặp ngày chạy nền")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
     if args.config:
@@ -149,7 +150,8 @@ def main():
         threading.Timer(args.crash_at, _thread.interrupt_main).start()
 
     def make_runner(folder):
-        cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": []} if args.algorithm == "cpp" else None
+        cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": [],
+               "single": args.single_machine} if args.algorithm == "cpp" else None
         return MatchRunner(server, "rehearsal", folder, algorithm=args.algorithm, mode="timed", seconds=None,
                            selection_seconds=None, poll=0.3, clock=Clock, predictor=predictor,
                            workers=args.workers, cpp=cpp)
