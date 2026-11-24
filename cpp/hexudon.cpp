@@ -1477,6 +1477,9 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
 // Nhìn trước của lần planDay gần nhất (chế độ day ghi ra dòng "look"): L = số ngày sau d mà beam đã lập,
 // D/Q cộng dồn ngày d..d+L của nút beam tốt nhất. L = 0: chỉ ngày d.
 static int g_lookL = 0, g_lookD = 0, g_lookQ = 0;
+// Ghi bài sớm (chế độ day): planDay gọi khi đã có một kế hoạch hợp lệ cho ngày d, trước khi beam/tìm thêm xong.
+// Client hết giờ thì dùng file mới nhất thay vì mất cả ngày (máy chậm/quá tải).
+static function<void(const MState&)> g_anytime;
 // Lập kế hoạch đúng một ngày d từ trạng thái root bằng beam cuốn chiếu (chỉ chốt ngày d).
 static MState planDay(const Common& cm, const MState& root, int d, const RunOpt& opt, double budget, bool& okOut) {
     okOut = true;
@@ -1496,9 +1499,21 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < opt.w.shortFrac * mean) depth = max(depth, opt.rdepthShort);
     }
     int L = min(depth, D - 1 - d);
-    double p1ms = L == 0 ? budget - 300.0 : budget * opt.p1;
+    vector<MState> quick;
+    if (L == 0 && g_anytime && budget > 2000) {  // ngày cuối: một kế hoạch nhanh để có bài sớm
+        quick = expandState(cm, root, d, opt, 250.0, 1, 77);
+        if (!quick.empty()) g_anytime(quick[0]);
+    }
+    double p1ms = L == 0 ? budget - 300.0 - elapsed() : budget * opt.p1;
     vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+    for (auto& q : quick) roots.push_back(std::move(q));  // ngày cuối: bài nhanh cũng là một ứng viên
     if (roots.empty()) { okOut = false; return root; }
+    if (g_anytime && L > 0) {
+        int bk = 0;
+        for (int i = 1; i < (int)roots.size(); i++) if (roots[i].key > roots[bk].key) bk = i;
+        g_lookL = 0; g_lookD = roots[bk].Dsum - root.Dsum; g_lookQ = roots[bk].Qsum - root.Qsum;
+        g_anytime(roots[bk]);
+    }
     // phần vượt mức cố định của mỗi lần mở rộng (dựng bảng, mô phỏng): đo được thì trừ khi chia ngân sách
     double ovh = max(0.0, elapsed() - p1ms);
     // ít ứng viên khác biệt -> sinh thêm bằng seed khác
@@ -1513,6 +1528,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         }
     }
     int bestRoot = 0;
+    if (L == 0) for (int i = 1; i < (int)roots.size(); i++) if (roots[i].key > roots[bestRoot].key) bestRoot = i;
     string info;
     // Mọi gốc trùng nhau: beam không có gì để chọn, trước đây trả về ngay và bỏ không ~35% ngân sách.
     // Dùng nốt thời gian cho một lần tìm nữa (salt khác) rồi lấy gốc có key tốt nhất, không chạy beam.
@@ -1963,29 +1979,44 @@ int main(int argc, char** argv) {
         double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
         double planMs = max(300.0, budgetMs - used - 400.0);
         fprintf(stderr, "day %d: setup %.0f ms, plan %.0f ms, warm %d, others %s\n", d + 1, used, planMs, (int)warm, OTHER.empty() ? "no" : "est");
+        // ghi file bài (tạm rồi đổi tên), chỉ khi mô phỏng chính xác hợp lệ
+        string outPath = argv[4];
+        auto writeOut = [&](const MState& m) {
+            if (m.cmds.empty()) return false;
+            SimOut so = simDay(root.ag, m.cmds.back(), st, daySteps[d]);
+            if (!so.ok) return false;
+            string tmp = outPath + ".tmp";
+            {
+                ofstream out(tmp);
+                out << "kinds";
+                for (int k : din.kinds) out << " " << k;
+                out << "\nscore " << so.brandMask.count() << " " << so.servings << "\n";
+                out << "look " << g_lookL << " " << g_lookD << " " << g_lookQ << "\n";
+                for (auto& c : m.cmds.back()) {
+                    for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
+                    out << "\n";
+                }
+                out << "stay";
+                for (int p = 0; p < NC; p++) if (so.stay[p] > 0) out << " " << p << ":" << so.stay[p];
+                out << "\n";
+            }
+            remove(outPath.c_str());
+            rename(tmp.c_str(), outPath.c_str());
+            return true;
+        };
+        g_anytime = [&](const MState& m) {
+            if (writeOut(m)) fprintf(stderr, "  anytime %.1fs: brands %d serv %d\n",
+                                     chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count() / 1000,
+                                     m.dayB.empty() ? -1 : m.dayB.back(), m.dayS.empty() ? -1 : m.dayS.back());
+        };
         bool ok = true;
         MState chosen = planDay(cm, root, d, opt, planMs, ok);
+        g_anytime = nullptr;
         if (!ok || chosen.cmds.empty()) { fprintf(stderr, "day %d: no valid plan\n", d + 1); return 3; }
         SimOut so = simDay(root.ag, chosen.cmds.back(), st, daySteps[d]);  // kiểm tra lại bằng mô phỏng chính xác
         if (!so.ok) { fprintf(stderr, "day %d: plan invalid: %s\n", d + 1, so.err.c_str()); return 4; }
         saveWarm(warmFile, d, chosen, cm);
-        string tmp = string(argv[4]) + ".tmp";
-        {
-            ofstream out(tmp);
-            out << "kinds";
-            for (int k : din.kinds) out << " " << k;
-            out << "\nscore " << so.brandMask.count() << " " << so.servings << "\n";
-            out << "look " << g_lookL << " " << g_lookD << " " << g_lookQ << "\n";
-            for (auto& c : chosen.cmds.back()) {
-                for (size_t i = 0; i < c.size(); i++) out << (i ? " " : "") << c[i];
-                out << "\n";
-            }
-            out << "stay";
-            for (int p = 0; p < NC; p++) if (so.stay[p] > 0) out << " " << p << ":" << so.stay[p];
-            out << "\n";
-        }
-        remove(argv[4]);
-        rename(tmp.c_str(), argv[4]);
+        writeOut(chosen);
         fprintf(stderr, "day %d: brands %d servings %d, total %.0f ms\n", d + 1, so.brandMask.count(), so.servings,
                 chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count());
         printf("ok %d %d\n", so.brandMask.count(), so.servings);
