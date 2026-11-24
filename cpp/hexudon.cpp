@@ -924,7 +924,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; bool autoMode = false; string cacheFile; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; };
 
 struct MState {
     vector<AState> ag;
@@ -1004,6 +1004,55 @@ static vector<vector<int>> partitionSpots(const Tables& tb, int P, uint64_t seed
     }
     fprintf(stderr, "  territories: max path %d steps\n", (int)(best / 1000));
     return out;
+}
+// Phủ loại: chọn một spot đại diện cho mỗi loại rồi chia thành P đường (xuất phát tự do), cực tiểu đường dài nhất.
+// Đây là số bước một ngày cần để mỗi loại có ít nhất một xe ghé (đường thông, SA nên là ước lượng trên của tối ưu).
+static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms) {
+    mt19937_64 rng(seed);
+    auto rnd = [&](int n) { return (int)(rng() % (uint64_t)n); };
+    vector<vector<int>> of(NBR);
+    for (int s = 0; s < NS; s++) of[spotBrand[s]].push_back(s);
+    int B = NBR;
+    if (P <= 0 || B == 0) return 0;
+    vector<int> rep(B), perm(B);
+    for (int b = 0; b < B; b++) rep[b] = of[b][rnd(of[b].size())];
+    iota(perm.begin(), perm.end(), 0);
+    shuffle(perm.begin(), perm.end(), rng);
+    vector<int> cuts;
+    for (int i = 1; i < P; i++) cuts.push_back(i * B / P);
+    auto cost = [&](const vector<int>& pm, const vector<int>& ct, const vector<int>& rp) {
+        int mx = 0, tot = 0, b = 0;
+        for (int c = 0; c <= (int)ct.size(); c++) {
+            int e = c < (int)ct.size() ? ct[c] : B, t = 0;
+            for (int i = b; i + 1 < e; i++) t += tb.t(0, rp[pm[i]], rp[pm[i + 1]]);
+            mx = max(mx, t); tot += t; b = e;
+        }
+        return mx * 1000.0 + tot;
+    };
+    double cur = cost(perm, cuts, rep), best = cur;
+    auto t0 = chrono::steady_clock::now();
+    for (long it = 0;; it++) {
+        if ((it & 1023) == 0 && chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms) break;
+        double frac = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() / ms;
+        double T = 20000.0 * pow(0.0005, frac);
+        vector<int> np = perm, nc = cuts, nr = rep;
+        int r = rnd(12);
+        if (r < 5) { int i = rnd(B), j = rnd(B); if (i > j) swap(i, j); reverse(np.begin() + i, np.begin() + j + 1); }
+        else if (r < 8) { int i = rnd(B); int v = np[i]; np.erase(np.begin() + i); np.insert(np.begin() + rnd(B), v); }
+        else if (r < 10) { int b = rnd(B); nr[b] = of[b][rnd(of[b].size())]; if (nr[b] == rep[b]) continue; }
+        else if (P > 1) {
+            int k = rnd(P - 1); nc[k] += rnd(2) ? 1 : -1;
+            bool ok = true;
+            for (int c = 0; c < P - 1; c++) if (nc[c] <= (c ? nc[c - 1] : 0) || nc[c] >= B) ok = false;
+            if (!ok) continue;
+        } else continue;
+        double nv = cost(np, nc, nr);
+        if (nv <= cur || exp((cur - nv) / T) > (rng() >> 11) * (1.0 / 9007199254740992.0)) {
+            perm = np; cuts = nc; rep = nr; cur = nv;
+            best = min(best, cur);
+        }
+    }
+    return (int)(best / 1000);
 }
 // Gieo kế hoạch ngày theo vùng: ghép xe-vùng (vét cạn hoán vị), mỗi xe đi hết vùng từ đầu gần hơn
 static DayPlan territorySeedFixed(const Common& cm, int day, const DayStart& s0, const Tables& tb, int S) {
@@ -1347,7 +1396,24 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
                     (int)count(fr.RA.begin(), fr.RA.end(), 1), (int)count(fr.RB.begin(), fr.RB.end(), 1));
         }
     }
-    if (opt.autoMode) {
+    if (opt.autoMode == 2) {
+        // Chỉ HARD khi D bị đe doạ: số bước cần để phủ mọi loại (coverMakespan, chia cho số xe tuần tra) so với ngày
+        // ít bước nhất, hoặc ngưỡng tắc thực (busy × players) thấp. Còn lại dễ (horizon 1, không đặt trước đường):
+        // cùng D mà Q cao hơn hẳn. Quyết định lưu vào <cache>.mode để các lần gọi theo ngày khỏi tính lại.
+        int hard = -1, mk = -1, minS = *min_element(daySteps.begin(), daySteps.end());
+        string mf = opt.cacheFile.empty() ? "" : opt.cacheFile + ".mode";
+        if (!mf.empty()) { ifstream f(mf); string tag; int v, m; if (f >> tag >> v >> m && tag == "mode") { hard = v; mk = m; } }
+        if (hard < 0) {
+            Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
+            mk = coverMakespan(t0, cm.NP, opt.seed * 17 + 3, opt.coverMs);
+            hard = (mk > opt.coverFrac * minS || BUSY * PLAYERS <= opt.hardBusy) ? 1 : 0;
+            if (!mf.empty()) { ofstream f(mf); f << "mode " << hard << " " << mk << "\n"; }
+        }
+        fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d -> %s\n", mk, minS, (double)mk / minS,
+                BUSY * PLAYERS, hard ? "HARD" : "easy");
+        if (hard) { opt.reserve = true; opt.horizon = 2; }
+        else { opt.reserve = false; opt.horizon = 1; }
+    } else if (opt.autoMode) {
         // Luôn HARD (đặt trước đường, horizon 2), có hay không có khung cặp ngày. Đo 1 lượt day 25 s/ngày, 7 luồng,
         // không khung: m28_q1/gen_p28_0/gen_p28_1/m28_q4 × 4 seed tổng D 5065 vs dễ 5050 (9 hơn, 2 thua, 5 hoà);
         // gen_lowfuel_1 +3,5 D, gen_old_0 +0,5, edge_na8_d7_s45 và gen_small_0 hoà (2 seed). U max mọi lượt.
@@ -1811,6 +1877,9 @@ int main(int argc, char** argv) {
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
+    opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
+    opt.coverMs = stod(arg(argc, argv, "--cover-ms", "400"));
+    opt.hardBusy = stoi(arg(argc, argv, "--hard-busy", "2"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
@@ -1961,7 +2030,7 @@ int main(int argc, char** argv) {
             double perMatch = max(200.0, (budgetMs - used - 500.0) / max(1, rounds));
             opt.terrMs = min(1500.0, 0.15 * perMatch);
             opt.dayMs = max(20.0, (perMatch * 0.8 - opt.terrMs) / D);
-            opt.rbeam = 1; opt.beam = 1; opt.reserve = false; opt.autoMode = false; opt.cacheFile = "";
+            opt.rbeam = 1; opt.beam = 1; opt.reserve = false; opt.autoMode = 0; opt.cacheFile = "";
             jobMs = 0.7 * perMatch;
             fprintf(stderr, "pick: %zu jobs, %d rounds, %.0f ms/match, day %.0f ms\n", jobs.size(), rounds, perMatch, opt.dayMs);
         }
