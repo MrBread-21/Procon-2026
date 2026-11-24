@@ -32,8 +32,13 @@ def _key(board, starts, steps):
     return hashlib.sha1(blob.encode()).hexdigest()
 
 
-def day_bound(board, starts, steps, seconds=30.0, workers=4, free_start=False, hint=None):
-    """Cận trên số suất một ngày cho các xe tuần tra xuất phát ở starts (bỏ qua nếu free_start)."""
+def day_bound(board, starts, steps, seconds=30.0, workers=4, free_start=False, hint=None, brands=False):
+    """Cận trên số suất một ngày cho các xe tuần tra xuất phát ở starts (bỏ qua nếu free_start).
+
+    brands=True: thêm ràng buộc mọi loại đều được ít nhất một xe ghé (giữ D tối đa của ngày). Khi D phải tối đa,
+    đây là cận đúng; không có ràng buộc này cận cho phép mọi xe dồn vào cụm nhiều điểm và bỏ loại ở xa.
+    Không khả thi (không phủ nổi mọi loại) thì trả (-1, None, False).
+    """
     from ortools.sat.python import cp_model
 
     spots = [s["pos"] for s in board.spots]
@@ -81,6 +86,10 @@ def day_bound(board, starts, steps, seconds=30.0, workers=4, free_start=False, h
             y = model.NewIntVar(0, stocks[i], f"y{i}")
             model.Add(y <= count)
             gains.append(y)
+    if brands:
+        for brand in {s["brand"] for s in board.spots}:
+            model.Add(sum(visit[k][i] for k in range(cars) for i in range(n)
+                          if board.spots[i]["brand"] == brand) >= 1)
     if free_start:
         sizes = [sum(visit[k]) for k in range(cars)]
         for k in range(cars - 1):
@@ -91,6 +100,8 @@ def day_bound(board, starts, steps, seconds=30.0, workers=4, free_start=False, h
     solver.parameters.num_workers = workers
     solver.parameters.linearization_level = 2
     status = solver.Solve(model)
+    if status == cp_model.INFEASIBLE:
+        return -1, None, False
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         # Không có lời giải nào trong hạn: BestObjectiveBound vẫn là cận hợp lệ của bài nới lỏng.
         return int(solver.BestObjectiveBound() + 1e-6), None, False
