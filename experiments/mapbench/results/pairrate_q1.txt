@@ -1,0 +1,13 @@
+# pair_study q1 ngày 7-8, 7 luồng/lần; khả thi theo từng luồng
+secs 60 seed 11: 7 luồng; best: day 7 needs 65 steps (have 65), day 8 needs 71 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+secs 60 seed 12: 7 luồng; best: day 7 needs 65 steps (have 65), day 8 needs 65 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+secs 60 seed 13: 7 luồng; best: day 7 needs 65 steps (have 65), day 8 needs 65 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+secs 120 seed 1: 7 luồng; best: day 7 needs 59 steps (have 65), day 8 needs 62 steps (have 64) -> KHẢ THI (trong giả định lạc quan)
+secs 120 seed 2: 7 luồng; best: day 7 needs 67 steps (have 65), day 8 needs 65 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+secs 120 seed 3: 7 luồng; best: day 7 needs 65 steps (have 65), day 8 needs 68 steps (have 64) -> KHÔNG khả thi trong giả định lạc quan
+luồng khả thi không xăng: 60 s 0/21, 120 s 1/21
+FUEL secs 120 seed 1: best: day 7 needs 62 steps (have 65), day 8 needs 68 steps (have 64), fuel excess 19 -> KHÔNG khả thi trong giả định lạc quan
+FUEL secs 120 seed 2: best: day 7 needs 65 steps (have 65), day 8 needs 69 steps (have 64), fuel excess 39 -> KHÔNG khả thi trong giả định lạc quan
+FUEL secs 120 seed 3: best: day 7 needs 63 steps (have 65), day 8 needs 63 steps (have 64), fuel excess 17 -> KHÔNG khả thi trong giả định lạc quan
+FUEL secs 120 seed 4: best: day 7 needs 65 steps (have 65), day 8 needs 64 steps (have 64), fuel excess 21 -> KHÔNG khả thi trong giả định lạc quan
+FUELCAP=100 EXEMPT1=1, 120 s: 0/28 luồng có excess 0 (tối thiểu 16)
