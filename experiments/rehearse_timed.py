@@ -36,7 +36,12 @@ class TimedServer:
         self.config = dict(config)
         if day_seconds:
             self.config["daySeconds"] = [day_seconds] * len(config["daySteps"])
-        self.board = Board.from_dict(self.config)
+        # Máy chủ thật chia lượt xe trên ô đường cho số đội của trận (players), kể cả đội không chơi; máy chủ
+        # giả chỉ có một đội nên nhân ngưỡng tắc với players như bộ đo (run_day_bench), nếu không đường tắc
+        # nhanh hơn thật (Mock Q03: 692 so với 799–802 trên máy chủ thật). Client vẫn nhận config gốc.
+        players = self.config.get("players", 1) or 1
+        self.board = Board.from_dict(dict(self.config, busyThreshold=self.config.get("busyThreshold", 3) * players,
+                                          jammedThreshold=self.config.get("jammedThreshold", 4) * players))
         self.selection = self.config.get("agent_selection_time_limit") or 30.0
         self.latency, self.errors, self.rng = latency, errors, random.Random(seed)
         self.lock = threading.Lock()
