@@ -1,0 +1,8 @@
+== shortpair_1 ngày 6 7 8 (1-based) 17:13:01
+ngày 6 (xăng đầu ngày ['6', '79', '83', '0', '44']): gốc: D=27 Q=27 | xăng đầy: D=27 Q=28 | đường thông: D=28 Q=28 | cả hai: D=31 Q=31
+ngày 7 (xăng đầu ngày ['57', '38', '31', '0', '99']): gốc: D=25 Q=25 | xăng đầy: D=25 Q=25 | đường thông: D=27 Q=28 | cả hai: D=28 Q=28
+ngày 8 (xăng đầu ngày ['18', '81', '84', '0', '52']): gốc: D=29 Q=29 | xăng đầy: D=29 Q=29 | đường thông: D=30 Q=31 | cả hai: D=31 Q=32
+== shortpair_0 ngày 7 8 17:17:55
+ngày 7 (xăng đầu ngày ['78', '100', '0', '57', '47']): gốc: D=28 Q=28 | xăng đầy: D=29 Q=29 | đường thông: D=31 Q=31 | cả hai: D=31 Q=32
+ngày 8 (xăng đầu ngày ['28', '66', '0', '100', '69']): gốc: D=27 Q=27 | xăng đầy: D=27 Q=27 | đường thông: D=27 Q=29 | cả hai: D=28 Q=28
+== diag xong 17:21:10
