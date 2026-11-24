@@ -48,6 +48,7 @@ File ra gồm:
 
 - dòng `kinds ...`;
 - dòng `score <loại hôm nay> <phần hôm nay>`;
+- dòng `look L D Q`: L là số ngày sau hôm nay mà beam đã lập; D và Q là tổng từ hôm nay tới ngày đó của nhánh đã chọn (L = 0 thì chỉ hôm nay);
 - mỗi xe một dòng lệnh;
 - dòng `stay p:c ...`, là số lượt đứng trên ô đường của đội mình hôm nay.
 
@@ -95,3 +96,18 @@ pair_study problem.txt P a b <giây> 1 <file>
 ```
 
 Máy B cần chép file kết quả sang máy A trước đầu ngày `deadline`. Máy A truyền file đó qua `--pair-wait`.
+
+### Portfolio theo ngày bằng hai máy
+
+Trận vẫn chạy một lượt. Mỗi ngày, cả hai máy lập bài cho cùng một trạng thái, và máy A nộp bài tốt hơn. Máy B không bao giờ nộp.
+
+1. Máy A chạy client thi với `--algorithm cpp --peer-dir <thư mục cpp của trận>`. Đầu mỗi ngày, máy A ghi trạng thái thật vào `state_XX.txt` trong thư mục đó, qua file `.tmp` rồi đổi tên.
+2. Máy B chạy `python -X utf8 -m hexudon.machine_b <game_id> --dest <thư mục cpp của máy A> --portfolio`. Máy B đọc `state_XX.txt`, lấy hạn ngày từ máy chủ và chạy `day` với seed 2 cho tới khi còn `--peer-margin` giây (mặc định 4). Sau đó máy B ghi `day_XX_seedB.txt`, với dòng đầu là `state <mã băm file trạng thái>`.
+3. Khi C++ của máy A xong (còn 3 s trước hạn), máy A đọc bài của máy B nếu đã có. Máy A bỏ bài đó nếu mã băm không khớp hoặc mô phỏng không hợp lệ. Hai bài được xếp theo thứ tự sau:
+   - U và D sau hôm nay;
+   - nếu hoà và hai bên nhìn trước cùng số ngày: D rồi Q của dòng `look`;
+   - cuối cùng là Q hôm nay.
+
+Máy B dùng cache phân vùng do máy A dựng (`cache.bin`) và các khung cặp ngày đã gửi sang máy A. Khi `pair_study` đang chạy, portfolio chỉ dùng `--portfolio-threads` luồng (mặc định 1/3 `--threads`), còn lại dành cho khung.
+
+Đo trên một máy: `run_day_bench.py --peer-seed 2 [--peer-threads T]` chạy máy B ngay sau máy A mỗi ngày, cùng ngân sách, nên mỗi ngày tốn gấp đôi thời gian. Cột `bài chọn` cho biết bài của máy nào được chọn mỗi ngày.
