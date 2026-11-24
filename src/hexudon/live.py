@@ -540,7 +540,8 @@ class MatchRunner:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
                                  binary=self.cpp.get('bin'), threads=threads,
                                  flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'),
-                                 peer_dir=self.cpp.get('peer_dir'))
+                                 peer_dir=(self.folder/'cpp' if self.cpp.get('peer_dir') == 'cpp'
+                                           else self.cpp.get('peer_dir')))
         except Exception as error:
             print(f'Không chạy được solver C++ ({type(error).__name__}: {error}); dùng tour Python.', flush=True)
             return None, None, budget
@@ -770,9 +771,9 @@ def main():
                         help='Số luồng cho solver C++')
     parser.add_argument('--single-machine',action='store_true',
                         help='Chỉ một máy: tự tính khung cặp ngày ngắn trong nền bằng nửa số luồng C++')
-    parser.add_argument('--peer-dir',
-                        help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt (thường chính thư mục cpp của '
-                             'trận); máy A chọn bài tốt hơn giữa hai máy rồi nộp. Máy B không bao giờ nộp')
+    parser.add_argument('--peer-dir',nargs='?',const='cpp',
+                        help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt; chỉ ghi --peer-dir (không '
+                             'giá trị) = thư mục cpp của trận. Máy A chọn bài tốt hơn giữa hai máy rồi nộp; B không nộp')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')

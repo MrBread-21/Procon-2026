@@ -44,29 +44,33 @@ tối ưu cả đêm của planner Python trên map Practice cũ. Chi tiết ở
            máy chủ BTC (GET /day, POST actions)
                  ▲                     ▲ chỉ GET
                  │                     │
-┌────────────────┴───────┐     ┌───────┴──────────────────┐
-│ MÁY A: play_match.py   │     │ MÁY B: hexudon.machine_b │
-│  --algorithm cpp       │     │  đợi A chọn xe           │
-│ 1. chọn xe: C++ pick   │     │  hexudon pairs → cặp ngày│
-│    (dự phòng: Python)  │     │  ngắn + hạn chót         │
-│ 2. prep: cache vùng    │     │  pair_study dùng hết nhân│
-│ 3. mỗi ngày:           │◄────┤  chép pair.txt sang A    │
-│  - nộp nhanh tour Py   │ LAN │  (.tmp rồi đổi tên)      │
-│  - C++ `day` ~25 s     │     └──────────────────────────┘
-│  - nộp lại bài C++     │
+┌────────────────┴───────┐     ┌───────┴───────────────────┐
+│ MÁY A: play_match.py   │     │ MÁY B: hexudon.machine_b  │
+│  --algorithm cpp       │     │  --portfolio              │
+│  --peer-dir            │     │ - khung cặp ngày ngắn     │
+│ 1. chọn xe: C++ pick   │     │   (pair_study, nền)       │
+│ 2. prep: cache vùng    │◄────┤ - mỗi ngày đọc state_XX   │
+│ 3. mỗi ngày:           │ LAN │   của A, chạy `day` seed 2│
+│  - nộp nhanh tour Py   │     │   ghi day_XX_seedB.txt    │
+│  - C++ `day` tới còn 3s│     │ - không bao giờ nộp       │
+│  - chọn bài A hoặc B   │     └───────────────────────────┘
+│    rồi nộp lại         │
 └────────────────────────┘
 ```
 
 - **Chọn xe** (cửa sổ 30 s): `hexudon pick` mô phỏng nhanh cả trận cho mọi đội hình (≤ 2 xe tiếp
   tế), xếp theo U → D → Q. Quá giờ hoặc lỗi thì dùng bộ chọn Python; sát hạn thì 1 xe tiếp tế.
 - **Mỗi ngày**: client lấy trạng thái thật (vị trí, xăng, đường, loại đã phục vụ), nộp ngay một bài
-  nhanh bằng `tour` Python (an toàn), đồng thời chạy `hexudon day` đến gần hết hạn rồi nộp lại bài
-  C++ nếu không mất loại so với bài nhanh. C++ lỗi/quá giờ thì giữ bài nhanh.
+  nhanh bằng `tour` Python (an toàn), đồng thời chạy `hexudon day` tới còn 3 s trước hạn rồi nộp lại
+  bài C++ nếu không mất loại so với bài nhanh. C++ lỗi/quá giờ thì giữ bài nhanh.
+- **Portfolio hai máy**: máy B giải cùng ngày đó từ đúng trạng thái A ghi ra, seed khác; A chọn bài
+  hơn theo (U, D, rồi tiêu chí nhiều ngày). Bài B sai trạng thái/không hợp lệ thì bỏ. Đo 22 s/ngày,
+  5 map khó × 2 seed: +1,3 D/map (Q1 315 so với 313), B chỉ chạy 7 luồng trong phép đo.
 - **Nhiều đội**: máy chủ chỉ trả trạng thái đường (0/1/2), không trả số lượt. Solver ước lượt của
   đội khác từ trạng thái đường và lượt của đội mình 2 ngày gần nhất (client ghi trong checkpoint).
-- **Cặp ngày ngắn liền nhau** (ví dụ Q1 ngày 7–8): cần giữ đường thông từ 2 ngày trước. Máy B tính
-  khung chung cho cặp ngày (`pair_study`, 100–160 s) và gửi sang A trước hạn chót; không kịp thì A tự
-  đặt trước đường tuần tự.
+- **Ngày ngắn**: solver luôn đặt trước đường cho ngày ngắn (`--auto 1` = HARD, +~1 D/lượt trên 8
+  map). Cặp ngày ngắn liền nhau (ví dụ Q1 ngày 7–8): máy B tính khung chung (`pair_study`) và gửi sang
+  A trước hạn chót; không kịp thì A tự đặt trước đường tuần tự.
 
 Thuật toán của solver (beam cuốn chiếu, SA từng ngày, đặt trước đường, phân tích vì sao mất loại)
 được đội 62 mô tả trong [THUAT_TOAN.md](THUAT_TOAN.md).
@@ -101,13 +105,8 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 ## Ngày thi
 
 Phân vai: **máy A = máy 4 nhân/8 luồng** (lập kế hoạch và nộp mỗi ngày), **máy B = máy 10 nhân/
-16 luồng** (khung cặp ngày ngắn). Hai máy cùng mạng LAN; trên máy A chia sẻ thư mục `results\live`
-để máy B ghi vào.
-
-Lý do (đo 24/11, `results/cpp_solver/scaling/`):
-- `day` 8 luồng so với 4 luồng chỉ thêm ~6 suất trên map dễ, D không đổi.
-- `pair_study` 8 luồng × 150 s chỉ khả thi ~1/2 số lần cho Q1, trong khi khung quyết định D trên
-  map khó (Q4: 320 có khung so với 317–318 không khung). Máy mạnh dành cho khung.
+16 luồng** (khung cặp ngày ngắn + giải song song mỗi ngày). Hai máy cùng mạng LAN; trên máy A chia sẻ
+thư mục `results\live` để máy B đọc trạng thái và ghi bài.
 
 Chia sẻ thư mục trên máy A (PowerShell quyền admin, làm trước giờ thi, chỉ cấp quyền cho tài khoản
 Windows của máy B):
@@ -123,23 +122,26 @@ Trên máy B thử ghi: `New-Item \\MAY-A\live\thu.txt` rồi xoá. Không có m
 **Máy A** (một client duy nhất cho đội/trận):
 
 ```powershell
-python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7
+python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
 
+`--peer-dir` (không giá trị) = đọc bài máy B trong thư mục `cpp` của trận. Không có máy B thì bỏ cờ
+này (A vẫn chạy bình thường; có cờ mà B không ghi bài thì A cũng chỉ dùng bài của mình).
 Thư mục làm việc của solver: `results\live\<id trận>_<id đội>\cpp\` (đề, trạng thái từng ngày, log,
-cache, các file khung `pair_<a>_<b>.txt`). Ngắt giữa chừng thì chạy lại đúng lệnh: client tiếp tục từ checkpoint.
+cache, khung `pair_<a>_<b>.txt`, bài máy B `day_XX_seedB.txt`). Ngắt giữa chừng thì chạy lại đúng lệnh:
+client tiếp tục từ checkpoint.
 
-**Máy B** (chỉ đọc, không nộp):
+**Máy B** (chỉ đọc, không nộp), chạy ngay khi có ID trận:
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\MAY-A\live\<id trận>_<id đội>\cpp"
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\MAY-A\live\<id trận>_<id đội>\cpp" --portfolio
 ```
 
-Máy B đợi A chọn xe, hỏi solver cặp ngày ngắn cần khung, chạy `pair_study` tới sát hạn chót (mặc định
-chừa 12 s) cho từng cặp theo hạn chót, rồi ghi `pair_<a>_<b>.txt` vào thư mục của A. Không có cặp ngày ngắn thì B dừng sớm.
-`--threads` mặc định là số luồng của máy (truyền cho `pair_study` qua biến `THREADS`; tự chạy
-`pair_study` thì phải đặt `THREADS=16`, mặc định của nó chỉ 8).
+Máy B: tính khung cho từng cặp ngày ngắn tới sát hạn chót (chừa 12 s) trong luồng nền, đồng thời mỗi
+ngày đọc `state_XX.txt` của A, chạy `day` seed 2 tới còn 4 s và ghi `day_XX_seedB.txt` (.tmp rồi đổi
+tên). Khi `pair_study` đang chạy, portfolio dùng `--portfolio-threads` (mặc định 1/3 số luồng), còn
+lại dùng toàn bộ `--threads` (mặc định số luồng của máy).
 
 Quy tắc an toàn: không reset trận chính thức; không chạy hai client nộp bài cho cùng đội/trận;
 không đọc/in token.
