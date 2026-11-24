@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, PairWorker, binary_for, pick_kinds, prepare
+from .cpp_bridge import CppSession, PairWorker, auto_of, binary_for, pick_kinds, prepare
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -285,9 +285,10 @@ class MatchRunner:
         if self.algorithm == 'cpp':
             # Dựng cache phân vùng trong phần còn lại của cửa sổ chọn xe (ngày 1 đỡ tốn thời gian).
             left = 8. if deadline is None else max(0., deadline-self.clock.monotonic()-1.)
-            if left > 2. and prepare(self.config, kinds, self.folder/'cpp', binary=self.cpp.get('bin'),
-                                     timeout=min(8., left)):
-                print('Solver C++ đã dựng cache phân vùng.', flush=True)
+            self.cpp_mode = prepare(self.config, kinds, self.folder/'cpp', binary=self.cpp.get('bin'),
+                                    timeout=min(8., left), auto=auto_of(self.cpp.get('flags'))) if left > 2. else None
+            if self.cpp_mode:
+                print(f'Solver C++ đã dựng cache phân vùng (chế độ {self.cpp_mode}).', flush=True)
             if self.cpp.get('single') and deadline is not None:
                 # Chế độ một máy: tính khung cặp ngày ngắn trong nền bằng một nửa số luồng; day dùng nửa còn
                 # lại cho tới khi khung xong (hoặc không có cặp nào thì dùng toàn bộ ngay).
@@ -532,6 +533,9 @@ class MatchRunner:
         # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
         # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST), thay vì dừng sớm reserve+1,5 s.
         cpp_budget = max(1.0, budget + self.reserve - CPP_MARGIN)
+        if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
+            # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
+            cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
         threads = self.cpp.get('threads', 8)
         worker = getattr(self, 'pair_worker', None)
         if worker is not None and worker.is_alive():
@@ -774,6 +778,8 @@ def main():
     parser.add_argument('--peer-dir',nargs='?',const='cpp',
                         help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt; chỉ ghi --peer-dir (không '
                              'giá trị) = thư mục cpp của trận. Máy A chọn bài tốt hơn giữa hai máy rồi nộp; B không nộp')
+    parser.add_argument('--cpp-easy-seconds',type=float,
+                        help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (cờ --auto 2); đề khó giữ ngân sách thường')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
@@ -810,7 +816,7 @@ def main():
         parser.error('ID trận không hợp lệ; chỉ nhập ID, không nhập toàn bộ URL.')
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
-    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),
+    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')

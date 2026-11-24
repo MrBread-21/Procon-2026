@@ -161,16 +161,29 @@ def pick_kinds(config, budget, folder, binary=None, threads=8):
     return None
 
 
-def prepare(config, kinds, folder, binary=None, timeout=8.0):
-    """Dựng cache phân vùng ngay sau khi chọn xe (`hexudon prep`); lỗi thì bỏ qua (ngày 1 tự tính)."""
+def auto_of(flags):
+    """Giá trị --auto trong cờ day (mặc định của DEFAULT_FLAGS khi cờ rỗng, "0" nếu cờ không có --auto)."""
+    flags = list(flags) if flags is not None and len(flags) else list(DEFAULT_FLAGS)
+    return flags[flags.index("--auto") + 1] if "--auto" in flags[:-1] else "0"
+
+
+def prepare(config, kinds, folder, binary=None, timeout=8.0, auto="1"):
+    """Dựng cache phân vùng ngay sau khi chọn xe (`hexudon prep`); lỗi thì bỏ qua (ngày 1 tự tính).
+
+    auto: cùng giá trị --auto với cờ day (auto_of), để quyết định khó/dễ của --auto 2 được tính và lưu sẵn.
+    Trả "hard" (đặt trước đường, horizon 2), "easy" hoặc None nếu lỗi.
+    """
     folder = Path(folder)
     problem = write_problem(config, folder)
     cmd = [str(binary_for(config, binary)), "prep", str(problem), "--kinds", ",".join(map(str, kinds)),
-           "--cache", str(folder / "cache.bin"), "--auto", "1"]
+           "--cache", str(folder / "cache.bin"), "--auto", str(auto or "1")]
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).returncode == 0
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError):
-        return False
+        return None
+    if proc.returncode != 0:
+        return None
+    return "hard" if " reserve 1 " in f" {proc.stdout} " else "easy"
 
 
 def short_pairs(config, kinds, folder, binary=None, timeout=10.0):
