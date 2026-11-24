@@ -1,0 +1,31 @@
+== real_m28_q1 portfolio seed 1 (B seed 101) 15:43:02
+real_m28_q1              [0, 0, 0, 1, 0] D_ref 320 | [32, 315, 390] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 32, 28, 31, 32, 32] bài chọn BAAAAAAAAA
+== gen_shortpair_1 portfolio seed 1 (B seed 101) 15:50:10
+gen_shortpair_1          [0, 0, 0, 1, 0] D_ref 320 | [32, 305, 373] max 21.49s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 27, 26, 28, 32, 32] bài chọn BBBBAAAABB
+== gen_shortpair_0 portfolio seed 1 (B seed 101) 15:57:25
+gen_shortpair_0          [0, 0, 1, 0, 0] D_ref 320 | [32, 312, 406] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 32, 30, 26, 32, 32] bài chọn AAABAAABAA
+== gen_lowfuel_1 portfolio seed 1 (B seed 101) 16:04:41
+gen_lowfuel_1            [0, 1, 0, 0, 1] D_ref 320 | [32, 311, 335] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 31, 32, 29, 31, 30, 32, 32, 30] bài chọn AAAAAAABBA
+== gen_p28_1 portfolio seed 1 (B seed 101) 16:11:49
+gen_p28_1                [0, 0, 0, 0, 1] D_ref 320 | [32, 315, 355] max 21.49s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 29, 31, 32, 32, 31, 32, 32] bài chọn AAABBBBBAA
+== real_m28_q1 portfolio seed 2 (B seed 102) 16:19:02
+real_m28_q1              [0, 0, 0, 1, 0] D_ref 320 | [32, 315, 397] max 21.47s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 32, 28, 31, 32, 32] bài chọn AAAAAAAAAA
+== gen_shortpair_1 portfolio seed 2 (B seed 102) 16:26:17
+gen_shortpair_1          [0, 0, 0, 1, 0] D_ref 320 | [32, 305, 362] max 21.47s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 31, 27, 27, 28, 32, 32] bài chọn AAAABBBBBA
+== gen_shortpair_0 portfolio seed 2 (B seed 102) 16:33:28
+gen_shortpair_0          [0, 0, 1, 0, 0] D_ref 320 | [32, 313, 403] max 21.47s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 32, 31, 27, 31, 32] bài chọn BBBBBBAAAA
+== gen_lowfuel_1 portfolio seed 2 (B seed 102) 16:40:29
+gen_lowfuel_1            [0, 1, 0, 0, 1] D_ref 320 | [32, 310, 328] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 31, 31, 30, 31, 29, 32, 32, 30] bài chọn AAABBAAAAA
+== gen_p28_1 portfolio seed 2 (B seed 102) 16:47:37
+gen_p28_1                [0, 0, 0, 0, 1] D_ref 320 | [32, 317, 359] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 31, 30, 32, 32, 32, 32, 32] bài chọn AAAABBBAAA
+== real_m28_q1 base seed 2 16:54:42
+real_m28_q1              [0, 0, 0, 1, 0] D_ref 320 | [32, 313, 397] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 31, 32, 32, 31, 32, 28, 31, 32, 32]
+== gen_shortpair_1 base seed 2 16:58:23
+gen_shortpair_1          [0, 0, 0, 1, 0] D_ref 320 | [32, 303, 362] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 31, 31, 27, 26, 28, 32, 32]
+== gen_shortpair_0 base seed 2 17:02:04
+gen_shortpair_0          [0, 0, 1, 0, 0] D_ref 320 | [32, 313, 407] max 21.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 32, 32, 32, 30, 29, 30, 32]
+== gen_lowfuel_1 base seed 2 17:05:45
+gen_lowfuel_1            [0, 1, 0, 0, 1] D_ref 320 | [32, 311, 344] max 21.49s/ngày lỗi [] khung [] D/ngày [32, 32, 31, 31, 30, 32, 29, 32, 32, 30]
+== gen_p28_1 base seed 2 17:09:21
+gen_p28_1                [0, 0, 0, 0, 1] D_ref 320 | [32, 311, 347] max 21.5s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 27, 30, 32, 32, 30, 32, 32]
+== xong 17:12:58

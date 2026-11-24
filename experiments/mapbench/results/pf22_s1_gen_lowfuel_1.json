@@ -1,0 +1,35 @@
+[
+ {
+  "score": [
+   32,
+   311,
+   335
+  ],
+  "daily": [
+   32,
+   32,
+   31,
+   32,
+   29,
+   31,
+   30,
+   32,
+   32,
+   30
+  ],
+  "max_secs": 21.48,
+  "failures": [],
+  "frames": [],
+  "sources": "AAAAAAABBA",
+  "map": "gen_lowfuel_1",
+  "kinds": [
+   0,
+   1,
+   0,
+   0,
+   1
+  ],
+  "secs": 428.3,
+  "d_ref": 320
+ }
+]

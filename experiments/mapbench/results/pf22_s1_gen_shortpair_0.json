@@ -1,0 +1,35 @@
+[
+ {
+  "score": [
+   32,
+   312,
+   406
+  ],
+  "daily": [
+   32,
+   32,
+   32,
+   32,
+   32,
+   32,
+   30,
+   26,
+   32,
+   32
+  ],
+  "max_secs": 21.48,
+  "failures": [],
+  "frames": [],
+  "sources": "AAABAAABAA",
+  "map": "gen_shortpair_0",
+  "kinds": [
+   0,
+   0,
+   1,
+   0,
+   0
+  ],
+  "secs": 435.2,
+  "d_ref": 320
+ }
+]
