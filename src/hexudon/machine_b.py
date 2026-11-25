@@ -189,8 +189,9 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             day += 1  # trạng thái cũ: ngày này đã qua
             continue
         left = remote.get("day_deadline_in") if remote.get("day") == day else None
-        if left is None:
-            left = secs[day] - 1.0  # không rõ hạn (Practice, mất mạng): ước theo config
+        if left is None or (args.practice and left <= 0):
+            # Không rõ hạn (mất mạng) hoặc Practice (máy chủ báo hạn 0 vì không tính giờ): ước theo config.
+            left = secs[day] - 1.0
         budget = left - args.peer_margin - (time.monotonic() - asked)
         if budget < 2:
             log(f"Portfolio ngày {day + 1}: chỉ còn {left:.1f} s; bỏ qua.")
@@ -225,6 +226,9 @@ def main():
     parser.add_argument("--peer-margin", type=float, default=4.0,
                         help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở 3 s)")
     parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
+    parser.add_argument("--practice", action="store_true",
+                        help="Practice (không tính giờ, máy chủ báo hạn ngày 0): lập bài theo daySeconds của config, "
+                             "không tính khung cặp ngày (máy A --single-machine tự tính trước ngày 1)")
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
@@ -257,7 +261,7 @@ def main():
     # Bắt đầu ngay với đội hình giả 1 xe tiếp tế (P = số xe - 1, pick gần như luôn chọn vậy), không đợi A
     # chọn xe: thêm ~30 s cho pair_study. Khi biết đội hình thật mà P khác thì chạy lại với P đúng.
     guess = [1] + [0] * (cars - 1) if cars > 1 else [0]
-    pairs = short_pairs(config, guess, work, binary=args.bin)
+    pairs = [] if args.practice else short_pairs(config, guess, work, binary=args.bin)
     busy = threading.Event()
     pair_threads = max(1, args.threads - args.portfolio_threads) if args.portfolio else args.threads
     worker = None
