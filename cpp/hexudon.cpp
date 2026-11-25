@@ -1615,7 +1615,9 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         g_anytime(roots[bk]);
     }
     // phần vượt mức cố định của mỗi lần mở rộng (dựng bảng, mô phỏng): đo được thì trừ khi chia ngân sách
-    double ovh = max(0.0, elapsed() - p1ms);
+    // Lượt gốc vượt giờ phần lớn là chi phí một lần (dựng bảng, máy bận): chặn 200 ms, nếu không máy ít luồng/quá tải
+    // tính per < 50 rồi bỏ beam và trả bài ở ~45% ngân sách. Vòng beam vẫn tự tăng ovh nếu từng lần mở rộng vượt giờ.
+    double ovh = min(200.0, max(0.0, elapsed() - p1ms));
     // ít ứng viên khác biệt -> sinh thêm bằng seed khác
     for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
         double left = budget - elapsed();
