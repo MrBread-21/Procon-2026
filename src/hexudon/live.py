@@ -787,10 +787,11 @@ def main():
     parser.add_argument('--peer-dir',nargs='?',const='cpp',
                         help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt; chỉ ghi --peer-dir (không '
                              'giá trị) = thư mục cpp của trận. Máy A chọn bài tốt hơn giữa hai máy rồi nộp; B không nộp')
-    parser.add_argument('--cpp-easy-seconds',type=float,
-                        help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (cờ --auto 2); đề khó giữ ngân sách thường')
+    parser.add_argument('--cpp-easy-seconds',type=float,default=6.,
+                        help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2, mặc định 6: Mock 8 câu tổng Q '
+                             '5590 ở 6 s, nộp cuối ~5,5 s); đề khó giữ ngân sách thường để không mất D')
     parser.add_argument('--cpp-flags',default='',
-                        help='Cờ cho solver C++ mode day; rỗng = --auto 1 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
+                        help='Cờ cho solver C++ mode day; rỗng = --auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
     parser.add_argument('--seconds',type=float,
                         help='Trần giây lập kế hoạch mỗi ngày; mặc định daySeconds của config trừ --reserve')

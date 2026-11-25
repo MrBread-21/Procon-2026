@@ -28,7 +28,7 @@ from .simulator import simulate_day
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
-DEFAULT_FLAGS = ("--auto", "1", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
+DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
 SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
 
 
@@ -179,16 +179,16 @@ def auto_of(flags):
     return flags[flags.index("--auto") + 1] if "--auto" in flags[:-1] else "0"
 
 
-def prepare(config, kinds, folder, binary=None, timeout=8.0, auto="1"):
+def prepare(config, kinds, folder, binary=None, timeout=8.0, auto=None):
     """Dựng cache phân vùng ngay sau khi chọn xe (`hexudon prep`); lỗi thì bỏ qua (ngày 1 tự tính).
 
     auto: cùng giá trị --auto với cờ day (auto_of), để quyết định khó/dễ của --auto 2 được tính và lưu sẵn.
-    Trả "hard" (đặt trước đường, horizon 2), "easy" hoặc None nếu lỗi.
+    Trả "hard" (đặt trước đường, horizon 2), "easy" hoặc None nếu lỗi. auto=None: theo DEFAULT_FLAGS.
     """
     folder = Path(folder)
     problem = write_problem(config, folder)
     cmd = [str(binary_for(config, binary)), "prep", str(problem), "--kinds", ",".join(map(str, kinds)),
-           "--cache", str(folder / "cache.bin"), "--auto", str(auto or "1")]
+           "--cache", str(folder / "cache.bin"), "--auto", str(auto or auto_of(None))]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError):

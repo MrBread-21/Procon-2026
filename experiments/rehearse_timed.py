@@ -141,7 +141,7 @@ def main():
     parser.add_argument("--cpp-threads", type=int, default=4)
     parser.add_argument("--single-machine", action="store_true", help="Chế độ một máy: khung cặp ngày chạy nền")
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
-    parser.add_argument("--cpp-easy-seconds", type=float, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2)")
+    parser.add_argument("--cpp-easy-seconds", type=float, default=6.0, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 6 như client")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
     if args.config:

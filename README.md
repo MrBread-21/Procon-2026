@@ -8,7 +8,7 @@ Nhánh tách từ `two_day` và **không merge** vào nhánh khác. Phần Pytho
 > Luật xếp hạng: **U** (số loại udon cả trận) → **D** (tổng số loại thu được mỗi ngày) → **Q** (tổng
 > suất) → thời gian phản hồi. Thiếu một loại trong một ngày là đứng dưới mọi đội đủ D.
 
-## Kết quả (24/11/2026)
+## Kết quả (25/11/2026)
 
 Có hai cách ra điểm, và chỉ cách thứ nhất dùng được khi thi:
 
@@ -20,56 +20,72 @@ Có hai cách ra điểm, và chỉ cách thứ nhất dùng được khi thi:
 
 ### Một lượt theo ngày (thước đo chính)
 
-**Practice trận 28** chạy lại lúc 22:12 ngày 24/11, mỗi câu một lượt, một máy, không có máy B:
-`play_match.py --algorithm cpp --mode practice --cpp-threads 7`, 26 s/ngày, ~5,5 phút/câu.
+Bản thi hiện tại là `--auto 2` (mặc định của client). Solver tự xếp từng đề vào một trong hai loại:
+- **Dễ**: D không bị đe doạ. Dùng cấu hình dễ (horizon 1, không giữ đường), C++ chạy 6 s/ngày, nộp bài cuối
+  khoảng 5,5 s.
+- **Khó**: nhiều ngày ngắn liền nhau hoặc ngưỡng tắc thấp. Dùng HARD và giữ đủ ngân sách thời gian. Cặp ngày
+  ngắn liền nhau có khung do máy B tính; ở Practice một máy thì client tự tính trước ngày 1.
 
-| Câu | U | D / 320 | Q | Ngày mất loại |
+**Mock Contest trận 14** (8 câu; bộ đo một lượt, 7 luồng, 6 s/ngày; vòng thật Q03 ra đúng 868 như bộ đo).
+DAU 2 là đội mạnh nhất từng gặp trên Mock. Trần là cận trên CP-SAT, không đạt được trọn vì trần bỏ qua
+ràng buộc phủ đủ loại mỗi ngày.
+
+| Câu | auto2 | % trần | DAU 2 | HARD cũ 22–25 s |
 |---|---|---|---|---|
-| Q1 | 32 | **313** | 387 | ngày 6, 7, 8: 30, 30, 29 |
-| Q2 | 32 | 320 | 506 | |
-| Q3 | 32 | 320 | 482 | |
-| Q4 | 32 | **319** | 406 | ngày 5: 31 |
-| Q5 | 32 | 320 | 445 | |
+| Q01 | **741** | 97,1% | 721 | 695 |
+| Q02 | 761 | 96,8% | 767 | 703 |
+| Q03 | 868 | 96,7% | 880 | 800 |
+| Q04 | 737 | 97,1% | 741 | 686 |
+| Q05 | 954 | 98,0% | 958 | 919 |
+| Q06 | 889 | 94,7% | 891 | 815 |
+| Q11 | 326 | 96,7% | 326 | 310 |
+| Q18 | 314 | 96,3% | 316 | 305 |
+| **Tổng** | **5590** | 96,7% | 5600 | 5233 |
 
-Q1 một lượt dao động **313–317** giữa các lần chạy (bộ đo cho 313, 314, 317). Theo
-[THUAT_TOAN.md:157](THUAT_TOAN.md#L157), công thức của đội 62 chạy một lượt cũng chỉ ra 314–317.
+- **U, D:** tối đa ở cả 8 câu, cho cả mình lẫn DAU 2.
+- **Thời gian phản hồi:** khoảng 55 s/vòng, tương đương DAU 2 (34–71 s).
+- **Khoảng cách còn lại với DAU 2:** khoảng +1 suất mỗi ngày, rải đều mọi ngày. So theo ngày ở Q03 (`harvest_days.jsonl`) thấy họ hơn
+  +1 +1 +1 +2 0 −1 +2 +2 0 +3. Không chỗ nào dồn vào ngày ngắn.
 
-**Bộ đo 41 map** (`experiments/mapbench/results/next22.txt`; mỗi map một lượt, 22 s/ngày, 7 luồng,
-bài 10 ngày mất ~3 phút 40 giây): **33/41 map đạt D tối đa**. Các map chưa đạt:
+**Practice trận 28** (25/11, mỗi câu một lượt, một máy, 7 luồng, `hexudon_auto2`):
 
-| Map | D / tối đa | Lý do |
-|---|---|---|
-| real_m28_q1 | 314 / 320 | cặp ngày ngắn 7–8 + thiếu xăng; với ràng buộc xăng, không khung nào đủ bước |
-| real_m28_q4 | 319 / 320 | ngày 5 (ngày ngắn): xe kết thúc ngày 4 sai chỗ |
-| gen_p28_1 | 317 / 320 | ngày ngắn |
-| gen_shortpair_0 | 314 / 320 | 3 ngày ngắn liền nhau |
-| gen_shortpair_1 | 305 / 320 | `pair_study` thiếu 9–15 bước ngay cả khi đường thông, xăng đầy |
-| gen_lowfuel_1 | 309 / 320 | bình xăng chỉ đủ ~1 ngày |
-| edge_na1, edge_na3 | 21 / 160, 92 / 128 | bản đồ không cho phép: thiếu xăng, thiếu thời gian |
+| Câu | Loại | U | D / 320 | Q |
+|---|---|---|---|---|
+| Q1 | khó | 32 | **315** | 391 |
+| Q2 | dễ | 32 | 320 | 515 |
+| Q3 | khó | 32 | 320 | 475 |
+| Q4 | khó | 32 | **320** | 406 |
+| Q5 | dễ | 32 | 320 | 451 |
 
-**Vì sao mất D ở ngày ngắn.** Ví dụ Q4 ngày 5: giải lại riêng ngày 5 từ trạng thái thật, kể cả khi cho
-mọi xe đầy xăng và mọi đường thông, vẫn chỉ được 31. Như vậy xe đã đứng sai chỗ ngay từ cuối ngày 4. Lỗi
-nằm ở kế hoạch của ngày trước ngày ngắn: kế hoạch đó chỉ tối đa điểm của chính ngày ấy. Một lượt khác
-(`seedfix_q4`) kết thúc ngày 4 ở vị trí khác và ngày 5 đủ 32. Hướng sửa tiếp theo là thêm vào solver mục
-tiêu vị trí xe cuối ngày trước ngày ngắn (mục [Đang làm](#đang-làm--chưa-xong)).
+Ghi chú về Q1 và Q4:
+- **Q4:** lượt trên có `--single-machine`, tức client tự tính khung cặp ngày 5–6 trước ngày 1. Không có khung
+  thì Q4 luôn mất 1 loại ở ngày 5 (được 319).
+- **Q1:** một lượt dao động 313–317. Cặp ngày 7–8 vừa ngắn vừa thiếu xăng, và khung không giúp được.
 
-### Bảng Practice hiện tại (offline nhiều seed)
+**Khung cặp ngày (`pair_study`) mặc định không ràng buộc xăng** (2646da7). Lý do: khung chỉ để hướng đường đi,
+còn solver `day` tự giữ xăng. Số đo một lượt, 22 s:
 
-Máy chủ Practice đang giữ các kế hoạch tốt nhất từ những lượt `hexudon solve` offline. Các kế hoạch này
-lưu ở `experiments/practice28/` và được nộp bằng `experiments/practice_submit.py`:
-
-| Câu | D / Q | Hạng | Đội 62 (cũng offline nhiều seed) |
+| Map | Khung không xăng | Khung có xăng | Không khung |
 |---|---|---|---|
-| Q1 | 316 / 368 | 1 / 10 | từng có 317 / 395 (seed 6 trong 3 seed), hiện không còn trên bảng |
-| Q2 | 320 / 528 | 1 / 13 | 320 / 527 |
-| Q3 | 320 / 491 | 1 / 12 | 320 / 488 |
-| Q4 | 320 / 411 | 1 / 12 | 320 / 409 |
-| Q5 | 320 / 459 | 1 / 12 | 320 / 455 (lượt tốt nhất trong 4 seed: 443 / 451 / 452 / 455) |
+| m28_q4 | 320 / 320 | 319 | 319 |
+| m28_q1 | 314 | — | 313–317 |
+| shortpair_0 | 311 / 314 | không khả thi | 313 |
 
-Bảng này **không** phản ánh sức thi. Cả mình và đội 62 đều chạy trọn trận offline rồi chọn lượt cao
-nhất sau khi biết điểm ([THUAT_TOAN.md:152-157](THUAT_TOAN.md#L152-L157), [181](THUAT_TOAN.md#L181),
-[194](THUAT_TOAN.md#L194)). Khi thi không làm được như vậy. Nhiều seed khi thi chỉ có thể dùng trong
-**từng ngày**: nhiều luồng trong một máy, và máy B chạy cùng ngày với seed khác (portfolio, +~1,3 D/map).
+**Bộ đo 41 map** (`experiments/mapbench/results/next22.txt`, HARD 22 s, 7 luồng, một lượt): 33/41 map đạt
+D tối đa. Các map khó còn hụt: m28_q1 314, gen_p28_1 317, gen_shortpair_0 314, gen_shortpair_1 305,
+gen_lowfuel_1 309. edge_na1 và edge_na3 thì bản đồ không cho phép đạt tối đa.
+
+### Offline nhiều seed (chỉ Practice)
+
+Các kế hoạch offline tốt nhất được lưu ở `experiments/practice28/`:
+
+| Câu | Q1 | Q2 | Q3 | Q4 | Q5 |
+|---|---|---|---|---|---|
+| D / Q | 316 / 368 | 320 / 528 | 320 / 491 | 320 / 411 | 320 / 459 |
+
+Nộp bằng `experiments/practice_submit.py`. Đội 62 cũng chạy offline nhiều seed rồi lấy lượt tốt nhất
+([THUAT_TOAN.md:152-157](THUAT_TOAN.md#L152-L157)), nên điểm của họ trên bảng Practice không phải sức một lượt.
+Máy chủ Practice hiện giữ các lượt `auto2` một lượt ở bảng trên.
 
 ### So sánh cũ
 
@@ -111,9 +127,11 @@ nhất sau khi biết điểm ([THUAT_TOAN.md:152-157](THUAT_TOAN.md#L152-L157),
 - **Portfolio hai máy**: máy B giải cùng ngày đó từ đúng trạng thái máy A ghi ra, nhưng với seed khác.
   Máy A chọn bài tốt hơn theo U, D, rồi theo tiêu chí nhiều ngày. Bài của B sai trạng thái hoặc không
   hợp lệ thì bỏ. Đo 22 s/ngày trên 5 map khó × 2 seed: +1,3 D/map.
-- **Ngày ngắn**: solver luôn đặt trước đường cho ngày ngắn (`--auto 1` = HARD). Với cặp ngày ngắn liền
-  nhau, máy B tính khung chung (`pair_study`, có ràng buộc xăng theo bình của đề) và gửi sang A trước
-  hạn chót. Không kịp thì A tự đặt trước đường tuần tự.
+- **Dễ hay khó** (`--auto 2`, quyết định ngay trong cửa sổ chọn xe):
+  - **Đề dễ**: cấu hình dễ, C++ 6 s/ngày (`--cpp-easy-seconds`, mặc định 6).
+  - **Đề khó**: HARD, đặt trước đường cho ngày ngắn, giữ đủ ngân sách thời gian.
+  - **Cặp ngày ngắn liền nhau**: máy B tính khung chung bằng `pair_study` (không ràng buộc xăng; đặt
+    `HEXUDON_PAIR_FUEL=1` để bật) và gửi sang A trước hạn chót. Không kịp thì A tự đặt trước đường tuần tự.
 - **Nhiều đội**: máy chủ chỉ trả trạng thái đường (0/1/2), không trả số lượt đi qua. Solver ước lượng
   lượt của đội khác từ trạng thái đường và lượt của chính đội mình trong 2 ngày gần nhất (client ghi
   trong checkpoint).
@@ -213,8 +231,9 @@ Máy B làm hai việc song song:
 Chạy theo ngày, như khi thi. Đề Practice chỉ có một đội, nên đường chỉ do xe mình làm tắc:
 
 ```powershell
-python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp-threads 7
+python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp-threads 7 --single-machine
 ```
+`--single-machine` ở Practice: trước ngày 1, client tính khung cho mọi cặp ngày ngắn bằng toàn bộ luồng, tối đa 240 s mỗi cặp. Đây là việc máy B làm khi thi.
 
 Practice là tất định, nên có thể chạy cả trận offline rồi nộp. Cách này không dùng được khi thi:
 
@@ -293,9 +312,14 @@ Tài liệu phần Python cũ: [docs/auto_submit.md](docs/auto_submit.md), [docs
 
 ## Đang làm / chưa xong
 
-- **Mục tiêu vị trí xe cuối ngày trước ngày ngắn.** Đây là chỗ còn mất D ở một lượt (Q1 ngày 6–8, Q4
-  ngày 5, shortpair). Đánh giá bằng **một lượt** trên 5 câu và bộ 41 map, không bằng lượt tốt nhất.
-- Q1 với ràng buộc xăng: không khung cặp ngày 7–8 nào vừa đủ bước vừa đủ xăng. Trần thực tế một lượt
-  khoảng 315–317.
-- Chưa tập dượt hai máy thật qua LAN, gồm máy B 16 luồng và thư mục chia sẻ.
-- Mô hình đường của đội khác khi thi đông đội mới thử trên giải đấu giả lập, chưa có dữ liệu thật.
+- **Q (đề dễ):** còn kém DAU 2 khoảng 1 suất mỗi ngày. Các biến thể đã thử đều kém cấu hình dễ gốc trên 17 map:
+  - `--w-next`, `--horizon 2`, `--rcands 6`, `--w-fuelshort`, `--polish`;
+  - portfolio hai máy;
+  - đổi đội hình xe tiếp tế.
+
+  Hướng đang thử là tìm kiếm nhiều ngày có cấu trúc khác, làm trong `cpp/hexudon_x.cpp`. Chỉ đưa vào bản thi khi
+  một lượt trên 8 Mock + 5 Practice + bộ map khó không giảm U/D.
+- **Q1 (trận 28):** D 313–317. Cặp ngày 7–8 vừa ngắn vừa thiếu xăng.
+- **Tập dượt hai máy thật qua LAN:** chưa làm, gồm máy B 16 luồng và thư mục chia sẻ.
+- **Theo dõi Mock:** `experiments/mock_loop.py` chơi liên tục, mặc định bản greedy điểm thấp để không lộ sức.
+  `experiments/mock_harvest.py` ghi mọi vòng và từng ngày của mọi đội vào `results/mock_rounds/`.
