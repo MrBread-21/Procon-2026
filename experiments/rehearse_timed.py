@@ -83,10 +83,11 @@ class TimedServer:
                 left = (self.started + self.selection - now) if selecting else (
                     None if finished else self.day_started + self.config["daySeconds"][self.day] - now)
                 return {"status": "finished" if finished else ("selection" if selecting else "running"),
-                        "day": max(self.day, 0) if not finished else self.day,
+                        "day": self.day,
                         "day_deadline_in": None if selecting else left,
                         "selection_deadline_in": left if selecting else None, "selection_opens_in": 0,
                         "teams": {"62": {"types_selected": self.kinds is not None,
+                                         "agents": [{"kind": k} for k in (self.kinds or [])],
                                          "distinct_types": sorted(self.state.brands) if self.state else [],
                                          "cumulative_daily_types": self.state.daily_sum if self.state else 0,
                                          "total_servings": self.state.portions if self.state else 0,
@@ -141,6 +142,8 @@ def main():
     parser.add_argument("--cpp-threads", type=int, default=4)
     parser.add_argument("--single-machine", action="store_true", help="Chế độ một máy: khung cặp ngày chạy nền")
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
+    parser.add_argument("--machine-b-threads", type=int, default=0,
+                        help="> 0: chạy máy B (khung cặp ngày + portfolio) trong một luồng với máy chủ giả; máy A --peer-dir")
     parser.add_argument("--cpp-easy-seconds", type=float, default=6.0, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 6 như client")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
@@ -159,7 +162,8 @@ def main():
     def make_runner(folder):
         cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": args.cpp_flags.split(),
                "easy_seconds": args.cpp_easy_seconds,
-               "single": args.single_machine} if args.algorithm == "cpp" else None
+               "single": args.single_machine,
+               "peer_dir": "cpp" if args.machine_b_threads else None} if args.algorithm == "cpp" else None
         return MatchRunner(server, "rehearsal", folder, algorithm=args.algorithm, mode="timed", seconds=None,
                            selection_seconds=None, poll=0.3, clock=Clock, predictor=predictor,
                            workers=args.workers, cpp=cpp)
@@ -168,6 +172,15 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "scratch") as folder:
         log = io.StringIO()
         started = time.monotonic()
+        if args.machine_b_threads:
+            from hexudon import machine_b
+            b_args = argparse.Namespace(game_id="rehearsal", dest=str(Path(folder) / "cpp"),
+                                        bin=str(ROOT / "cpp" / "hexudon.exe"), pair_bin=str(ROOT / "cpp" / "pair_study.exe"),
+                                        threads=args.machine_b_threads, margin=12.0, max_seconds=300.0,
+                                        work=str(Path(folder) / "machine_b"), poll=1.0, portfolio=True,
+                                        portfolio_threads=max(2, args.machine_b_threads // 3), peer_margin=4.0,
+                                        seed=2, practice=False)
+            threading.Thread(target=machine_b.run, args=(server, b_args), daemon=True).start()
         with contextlib.redirect_stdout(log):
             try:
                 make_runner(folder).run()

@@ -232,7 +232,11 @@ def main():
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
-    api = LiveAPI(args.env, args.base_url)
+    run(LiveAPI(args.env, args.base_url), args)
+
+
+def run(api, args):
+    """Phần chạy của máy B với một đối tượng API bất kỳ (LiveAPI khi thi; máy chủ giả khi tập dượt)."""
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     config = api.request("GET", "/api/game/config", game_id=args.game_id, timeout=10)
