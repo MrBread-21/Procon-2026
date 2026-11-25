@@ -1783,7 +1783,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                     for (int h = 0; h < C.Hh; h++) {
                         int dd = d + h;
                         bool fixedSeed = dd < (int)cm.fixedDay.size() && cm.fixedDay[dd] && (k % 3 == 2);
-                        if (h == 0 && opt.opSeed > 0 && T > 1 && k % 3 == 1) {
+                        if (h == 0 && opt.opSeed > 0 && salt < 1000 && T > 1 && k % 3 == 1) {  // chỉ gốc ngày hiện tại, không ở nhìn trước
                             S->plan[0] = S->opSeed(0, opt.opSeed);
                             S->evalFrom(0);
                             S->greedyRepair(0, 0.0);
