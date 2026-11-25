@@ -1,5 +1,27 @@
 # Thu kết quả Mock trên home server
 
+## Cách nhanh nhất: một file `tools/mock_scan.py`
+
+Chỉ cần chép đúng một file `tools/mock_scan.py` lên server. Script chỉ dùng thư viện chuẩn, Python ≥ 3.8, không cần repo.
+
+```bash
+mkdir ~/hexudon && cd ~/hexudon            # chép mock_scan.py vào đây
+echo 'HEXUDON_TOKEN=<token của đội>' > .env && chmod 600 .env
+python3 mock_scan.py                       # chạy, ghi vào ./mock_data/
+python3 mock_scan.py --summary             # xem tổng kết theo câu/đội bất cứ lúc nào
+```
+
+Dữ liệu ghi vào `mock_data/`:
+- `rounds.txt`: mỗi vòng một dòng, đọc trực tiếp được.
+- `rounds.jsonl`: bảng điểm đầy đủ mỗi vòng, kèm xăng còn lại và xe tiếp tế của từng đội.
+- `days.jsonl`: tổng suất, số loại và xăng của từng đội sau mỗi ngày.
+
+Khi token hết hạn, script không dừng mà cứ 5 phút đọc lại `.env`. Chỉ cần thay token mới vào `.env`. Muốn chạy
+cả ngày thì dùng systemd như phần dưới, thay `ExecStart` bằng `/usr/bin/python3 /home/ten-user/hexudon/mock_scan.py`.
+
+Phần còn lại của tài liệu này nói về bản trong repo (`experiments/mock_harvest.py`). Bản đó tính thêm % Q so với
+cận trên, nên cần cả thư mục `src/`.
+
 `experiments/mock_harvest.py` theo dõi cả 8 câu của Mock Contest (trận 14) và ghi lại kết quả mọi vòng của mọi
 đội, kể cả những vòng đội mình không chơi. Script chỉ gửi GET, không nộp bài và không cần C++. Vì vậy có thể
 treo trên một máy chạy cả ngày mà không đụng đến client thi.
