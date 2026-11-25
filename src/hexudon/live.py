@@ -27,6 +27,7 @@ ENDPOINTS = {'practice': '/api/game/practice/actions', 'timed': '/api/game/actio
 # Trận tính giờ: kiểm tra bài tốt nhất mỗi CHECK_EVERY giây; nộp lại giữa ngày cách nhau ít nhất
 # MIN_GAP giây, tối đa MID_SUBMITS lần (cùng bài nhanh và bài cuối: tối đa 5 lần nộp/ngày).
 CHECK_EVERY, MIN_GAP, MID_SUBMITS = 2.0, 5.0, 3
+PRACTICE_PAIR_SECONDS = 240.0  # Practice một máy (--single-machine): giây tính khung mỗi cặp ngày ngắn trước ngày 1
 CPP_MARGIN = 3.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST)
 
 
@@ -299,6 +300,14 @@ class MatchRunner:
                 self.pair_worker = PairWorker(self.config, kinds, self.folder/'cpp', starts_at, self.pair_threads,
                                               binary=self.cpp.get('bin'), log=lambda m: print(m, flush=True))
                 self.pair_worker.start()
+            elif self.cpp.get('single') and deadline is None:
+                # Practice không có hạn ngày: tính khung mọi cặp ngày ngắn trước ngày 1 bằng toàn bộ luồng (đúng
+                # việc máy B làm khi thi), rồi mới chơi. Mỗi cặp tối đa PRACTICE_PAIR_SECONDS.
+                start = time.monotonic() + PRACTICE_PAIR_SECONDS + 8.
+                worker = PairWorker(self.config, kinds, self.folder/'cpp', lambda day: start,
+                                    self.cpp.get('threads', 8), binary=self.cpp.get('bin'),
+                                    log=lambda m: print(m, flush=True))
+                worker.run()
 
     def run(self):
         config, board, completed, last_notice = None, None, 0, None

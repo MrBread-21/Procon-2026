@@ -59,11 +59,23 @@ def pair_name(a, b):
     return f"pair_{a}_{b}.txt"
 
 
-def pair_env(config, patrols, threads):
-    """Biến môi trường cho pair_study: số luồng, ràng buộc xăng hai ngày theo bình của đề (FUELCAP) và số xe
-    được tiếp xăng qua đêm = số xe tiếp tế (EXEMPT1). Không có ràng buộc này, khung có thể cần >100 xăng/xe."""
-    supply = max(0, len(config["agents"]) - patrols)
-    return dict(os.environ, THREADS=str(threads), FUELCAP=str(config["fuelLimits"]), EXEMPT1=str(supply))
+def pair_env(config, patrols, threads, fuel=None):
+    """Biến môi trường cho pair_study: số luồng; fuel=True thêm ràng buộc xăng hai ngày theo bình (FUELCAP) với
+    số xe được tiếp xăng qua đêm = số xe tiếp tế (EXEMPT1).
+
+    Mặc định KHÔNG ràng buộc xăng (đặt HEXUDON_PAIR_FUEL=1 để bật): khung chỉ hướng đường đi (cấm đường, gieo
+    lộ trình), solver `day` tự giữ xăng. Đo 25/11, auto2 22 s: m28_q4 có khung không xăng 320/405 và 320/397,
+    khung có xăng 319/399, không khung 319; m28_q1 khung không xăng 314 so với không khung 313–317 (hoà)."""
+    if fuel is None:
+        fuel = os.environ.get("HEXUDON_PAIR_FUEL") == "1"
+    env = dict(os.environ, THREADS=str(threads))
+    if fuel:
+        supply = max(0, len(config["agents"]) - patrols)
+        env.update(FUELCAP=str(config["fuelLimits"]), EXEMPT1=str(supply))
+    else:
+        env.pop("FUELCAP", None)
+        env.pop("EXEMPT1", None)
+    return env
 
 
 def pair_files(folder):
