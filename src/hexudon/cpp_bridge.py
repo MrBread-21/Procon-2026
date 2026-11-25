@@ -198,6 +198,18 @@ def prepare(config, kinds, folder, binary=None, timeout=8.0, auto=None):
     return "hard" if " reserve 1 " in f" {proc.stdout} " else "easy"
 
 
+def saved_mode(folder):
+    """Chế độ easy/hard mà `--auto 2` đã lưu trong <cache>.mode (prep lúc chọn xe hoặc lần `day` trước).
+
+    Dùng khi client chạy lại giữa trận: không có cửa sổ chọn xe nên không gọi prep lại. None nếu chưa có.
+    """
+    try:
+        tag, hard, _ = (Path(folder) / "cache.bin.mode").read_text(encoding="utf-8").split()[:3]
+        return ("hard" if hard == "1" else "easy") if tag == "mode" else None
+    except (OSError, ValueError):
+        return None
+
+
 def short_pairs(config, kinds, folder, binary=None, timeout=10.0):
     """Các cặp ngày ngắn cần khung (`hexudon pairs`): list (a, b, deadline, patrols), ngày đánh số từ 0.
 

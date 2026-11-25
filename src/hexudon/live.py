@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, PairWorker, auto_of, binary_for, pick_kinds, prepare
+from .cpp_bridge import CppSession, PairWorker, auto_of, binary_for, pick_kinds, prepare, saved_mode
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -542,6 +542,9 @@ class MatchRunner:
         # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
         # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST), thay vì dừng sớm reserve+1,5 s.
         cpp_budget = max(1.0, budget + self.reserve - CPP_MARGIN)
+        if getattr(self, 'cpp_mode', None) is None:
+            # Chạy lại giữa trận (không qua cửa sổ chọn xe): lấy chế độ solver đã lưu, không thì đề dễ bị chạy đủ giờ.
+            self.cpp_mode = saved_mode(self.folder/'cpp')
         if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
             cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
