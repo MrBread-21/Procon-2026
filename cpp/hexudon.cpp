@@ -827,6 +827,58 @@ struct Search {
         }
     }
 
+
+    // ---------- đánh bóng tất định: thử hết chèn / thay / 2-opt trên ngày h, chỉ nhận cải thiện thật (--polish ms)
+    // SA hay bỏ sót cải thiện +1 nhỏ; vét cạn quanh nghiệm cuối bắt được chúng. Giá trị gồm trọng số loại nên không mất D.
+    void polish(int h, double ms) {
+        auto t0 = chrono::steady_clock::now();
+        auto late = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms; };
+        double cur = evalAll();
+        auto tryKeep = [&]() {  // gọi sau khi sửa plan[h]: giữ nếu tốt hơn, trả true
+            double v = evalFrom(h);
+            if (v > cur + 1e-7) { cur = v; return true; }
+            return false;
+        };
+        for (int pass = 0; pass < 6 && !late(); pass++) {
+            bool improved = false;
+            for (int p = 0; p < C.NP && !late(); p++) {
+                auto& R = plan[h].R[p];
+                // chèn mọi spot chưa có trong lộ trình p vào mọi vị trí
+                for (int sp = 0; sp < NS && !late(); sp++) {
+                    bool has = false; for (int v : R) if (v == sp) has = true;
+                    if (has || R.size() >= MAXROUTE) continue;
+                    for (int i = 0; i <= (int)R.size(); i++) {
+                        R.insert(R.begin() + i, (int16_t)sp);
+                        if (tryKeep()) { improved = true; break; }
+                        R.erase(R.begin() + i);
+                    }
+                }
+                evalFrom(h);
+                // thay một phần tử bằng spot khác
+                for (int i = 0; i < (int)R.size() && !late(); i++) {
+                    if (R[i] < 0) continue;
+                    int16_t old = R[i];
+                    for (int sp = 0; sp < NS; sp++) {
+                        if (sp == old) continue;
+                        R[i] = (int16_t)sp;
+                        if (tryKeep()) { improved = true; old = R[i]; break; }
+                    }
+                    R[i] = old;
+                }
+                evalFrom(h);
+                // 2-opt trong lộ trình
+                for (int i = 0; i + 1 < (int)R.size() && !late(); i++)
+                    for (int j = i + 1; j < (int)R.size(); j++) {
+                        reverse(R.begin() + i, R.begin() + j + 1);
+                        if (tryKeep()) { improved = true; continue; }
+                        reverse(R.begin() + i, R.begin() + j + 1);
+                    }
+                evalFrom(h);
+            }
+            if (!improved) break;
+        }
+        total = evalAll();
+    }
     void anneal(double ms, double T0 = 3.0, double T1 = 0.03) {
         evalAll();
         vector<DayPlan> best = plan;
@@ -941,7 +993,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; double polishMs = 0; };
 
 struct MState {
     vector<AState> ag;
@@ -1245,7 +1297,9 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                         S->evalFrom(h);
                     }
                 }
-                S->anneal(dayMs / outer);
+                double pol = (it + 1 == outer && opt.polishMs > 0) ? min(opt.polishMs, 0.3 * dayMs / outer) : 0.0;
+                S->anneal(dayMs / outer - pol);
+                if (pol > 0) S->polish(0, pol);
                 ss[k] = S;
             });
         }
@@ -1947,6 +2001,7 @@ int main(int argc, char** argv) {
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
     opt.coverMs = stod(arg(argc, argv, "--cover-ms", "400"));
     opt.hardBusy = stoi(arg(argc, argv, "--hard-busy", "2"));
+    opt.polishMs = stod(arg(argc, argv, "--polish", "0"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
