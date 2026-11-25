@@ -101,7 +101,9 @@ def main():
             if status in ("in_progress", "finished") and day is not None and day >= 1 and seen_day.get(name) != day:
                 snap = {str(t): {"days_submitted": v.get("days_submitted"), "servings": v.get("total_servings"),
                                  "types": len(v.get("distinct_types") or []),
-                                 "fuel": [a.get("fuel") for a in v.get("agents", [])]}
+                                 "fuel": [a.get("fuel") for a in v.get("agents", [])],
+                                 "cells": [a.get("cell") for a in v.get("agents", [])],
+                                 "kinds": [a.get("type") for a in v.get("agents", [])]}
                         for t, v in state.get("teams", {}).items() if v.get("days_submitted")}
                 if snap:
                     with (OUT / "harvest_days.jsonl").open("a", encoding="utf-8") as handle:
@@ -124,6 +126,7 @@ def main():
                     agents = teams.get(str(team), {}).get("agents", [])
                     rows.append({"team": str(team), "name": names.get(str(team), str(team)), **d,
                                  "fuel_left": [a.get("fuel") for a in agents],
+                                 "cells": [a.get("cell") for a in agents], "kinds": [a.get("type") for a in agents],
                                  "supply": [i for i, a in enumerate(agents) if a.get("fuel") is None]})
                 rows.sort(key=lambda r: (-r["distinct_types"], -r["cumulative_daily_types"],
                                          -r["total_servings"], r["cumulative_response_time"]))
