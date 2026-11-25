@@ -433,6 +433,7 @@ struct Weights {
     int reopt = 0;        // số lần trên 10000 bước SA dựng lại cả lộ trình một xe (--reopt)
     int reoptIt = 1500;   // số vòng SA trong một lần dựng lại (--reopt-it); ILS: số vòng nhiễu = reoptIt/100
     int reoptMode = 0;    // 0 = SA, 1 = ILS (--reopt-mode)
+    int rdv = 0, refpl = 0; // số lần trên 10000 bước SA: điểm hẹn tại spot (--rdv), đặt lại mốc tiếp xăng (--refpl)
     int segdp = 0;          // số lần trên 10000 bước SA giải đúng một đoạn lộ trình (--segdp)
     double brandRelax = 0;  // phần đầu SA có trọng số loại ngày nhỏ, tăng dần lên đủ (--brand-relax f)
     double brandLow = 2;    // trọng số loại ngày lúc đầu phần nới (--brand-low)
@@ -1191,13 +1192,106 @@ struct Search {
         for (int r = 0; r < C.NR; r++) P.Q[r].push_back({st.rNode[r], (int16_t)S});
         refuelRepair(h, P);
         if (getenv("OPSEED_DEBUG")) {
-            fprintf(stderr, "  opseed: value %.0f (with fuel %.1f) cars", bv, evalDay(C, h, P, st, C.matchBrands).val);
+            { DayVal dz = evalDay(C, h, P, st, C.matchBrands); fprintf(stderr, "  opseed: value %.0f (with fuel %.1f serv %d endfuel", bv, dz.val, dz.serv); for (int p = 0; p < NP; p++) fprintf(stderr, " %d", dz.end.pFuel[p]); fprintf(stderr, ") cars"); }
             for (int p = 0; p < NP; p++) fprintf(stderr, " %d", V[p].empty() ? 0 : V[p][best[p]].count());
             fprintf(stderr, "\n");
         }
         return P;
     }
+    // ---------- --rdv: điểm hẹn tiếp xăng không đi vòng. Chọn xe tuần tra p và một spot x trên lộ trình (tới lúc a);
+    // xe tiếp tế r thêm điểm dừng {x, rời lúc a} (đúng thứ tự thời gian), xe p thêm mốc tiếp xăng ngay sau x
+    // (có thể bỏ trước một mốc cũ). SA thường cần 2-3 bước ăn khớp (đổi node, đổi giờ, chèn mốc) nên gần như không tìm ra.
+    bool rdvMove(int h) {
+        if (C.NR == 0) return false;
+        const Tables& tb = *C.tb[h];
+        int S = C.S[h];
+        const DayStart& st = h ? cache[h - 1].end : s0;
+        int p = rnd(C.NP);
+        auto& R = plan[h].R[p];
+        int n = R.size();
+        if (n == 0 || n > MAXROUTE) return false;
+        RefInfo ri; computeRef(plan[h], st, tb, S, ri);
+        int arrT[MAXROUTE + 8], arrN[MAXROUTE + 8];
+        evalRoute(R, st.pNode[p], st.pFuel[p], S, tb, ri, reserveOf(h, st, p), nullptr, arrT, arrN);
+        int cand[MAXROUTE + 8], nc = 0;
+        for (int i = 0; i < n; i++) if (R[i] >= 0 && arrT[i] >= 0 && (i + 1 >= n || R[i + 1] >= 0)) cand[nc++] = i;
+        if (!nc) return false;
+        int i = cand[rnd(nc)], x = R[i], a = arrT[i];
+        int r = rnd(C.NR);
+        auto& Q = plan[h].Q[r];
+        int nm = 0; for (int v : R) if (v < 0) nm++;
+        if (nm > 0 && rnd(2)) {  // bỏ một mốc cũ
+            vector<int> id; for (int k = 0; k < n; k++) if (R[k] < 0) id.push_back(k);
+            int k = id[rnd(id.size())];
+            R.erase(R.begin() + k);
+            if (k < i) i--;
+        } else if (nm >= 3) return false;
+        // vị trí chèn trong lịch xe tiếp tế theo giờ rời
+        int k = 0;
+        while (k < (int)Q.size() && Q[k].leave <= a) k++;
+        if ((int)Q.size() >= MAXST - 1) {
+            if (Q.empty()) return false;
+            int j = min<int>(k, Q.size() - 1);
+            Q[j] = Stop{(int16_t)x, (int16_t)a};
+        } else {
+            Q.insert(Q.begin() + k, Stop{(int16_t)x, (int16_t)a});
+        }
+        R.insert(R.begin() + i + 1, (int16_t)(-1 - r));
+        return true;
+    }
+    // ---------- --refpl: đặt lại các mốc tiếp xăng của xe p (giữ số mốc, đôi khi ±1) ở vị trí tốt nhất với lịch xe tiếp tế
+    // hiện tại. Giá trị cục bộ: 1000 * loại cần + spot còn kho + xăng cuối (trọng số như giá cuối ngày) - thời gian - chết.
+    bool refuelPlace(int h) {
+        if (C.NR == 0) return false;
+        const Tables& tb = *C.tb[h];
+        int S = C.S[h], NP = C.NP;
+        const DayStart& st = h ? cache[h - 1].end : s0;
+        int p = rnd(NP);
+        auto& R = plan[h].R[p];
+        vector<int16_t> base; int16_t mk = -1; int m = 0;
+        for (int v : R) { if (v < 0) { m++; mk = v; } else base.push_back(v); }
+        int n = base.size();
+        if (n == 0 || n > MAXROUTE) return false;
+        int x = rnd(4);
+        if (x == 0 && m < 3) m++;
+        else if (x == 1 && m > 0) m--;
+        if (m > 2) m = 2;
+        if (mk == -1 && C.NR > 1) mk = (int16_t)(-1 - rnd(C.NR));
+        RefInfo ri; computeRef(plan[h], st, tb, S, ri);
+        int cntO[MAXS] = {0}; Mask oS, allB;
+        for (int s2 = 0; s2 < NS; s2++) allB |= spotBrandBit[s2];
+        for (int q = 0; q < NP; q++) if (q != p) {
+            Mask v = evalRoute(plan[h].R[q], st.pNode[q], st.pFuel[q], S, tb, ri, reserveOf(h, st, q), nullptr).vis;
+            oS |= v; v.each([&](int z) { cntO[z]++; });
+        }
+        Mask needB = allB & ~brandsOf(oS);
+        int reserve = reserveOf(h, st, p);
+        auto val = [&](const vector<int16_t>& T) {
+            RouteRes rr = evalRoute(T, st.pNode[p], st.pFuel[p], S, tb, ri, reserve, nullptr);
+            int g = 0; rr.vis.each([&](int z) { if (cntO[z] < spotStock[z]) g++; });
+            return 1000.0 * (brandsOf(rr.vis) & needB).count() + g - 0.02 * rr.dead - 1e-4 * rr.endT + C.w.fuelKeep * rr.endF;
+        };
+        vector<int16_t> T, best; double bv = -1e18;
+        if (m == 0) { best = base; bv = val(base); }
+        else if (m == 1) {
+            for (int a = 0; a <= n; a++) {
+                T = base; T.insert(T.begin() + a, mk);
+                double v = val(T); if (v > bv) { bv = v; best = T; }
+            }
+        } else {
+            for (int a = 0; a <= n; a++)
+                for (int b = a + 1; b <= n; b++) {
+                    T = base; T.insert(T.begin() + b, mk); T.insert(T.begin() + a, mk);
+                    double v = val(T); if (v > bv) { bv = v; best = T; }
+                }
+        }
+        if (best == R) return false;
+        R = best;
+        return true;
+    }
     bool mutate(int h) {
+        if (C.w.rdv > 0 && (int)(rng() % 10000) < C.w.rdv) return rdvMove(h);
+        if (C.w.refpl > 0 && (int)(rng() % 10000) < C.w.refpl) return refuelPlace(h);
         if (C.w.segdp > 0 && (int)(rng() % 10000) < C.w.segdp) return segDP(h);
         if (C.w.reopt > 0 && (int)(rng() % 10000) < C.w.reopt) return reoptCar(h);
         DayPlan& P = plan[h];
@@ -1506,7 +1600,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; double polishMs = 0; int recomb = 0; int opSeed = 0; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; double polishMs = 0; int recomb = 0; int opSeed = 0; double rootBonus = 0; };
 
 struct MState {
     vector<AState> ag;
@@ -2204,6 +2298,11 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         }
     }
     DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
+    if (getenv("ROOT_DEBUG")) for (size_t i = 0; i < roots.size(); i++) {
+        fprintf(stderr, "  root %zu: serv %d fuel", i, roots[i].dayS.back());
+        for (int p : cm.pIds) fprintf(stderr, " %d", roots[i].ag[p].fuel);
+        fprintf(stderr, "\n");
+    }
     if (L > 0 && roots.size() > 1 && !single) {
         struct Node { MState st; int root; int d1; };
         vector<Node> nodes;
@@ -2227,7 +2326,8 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
                 }
             }
             if (next.empty()) break;
-            sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
+            { double rb = opt.rootBonus; auto kf = [&](const Node& x) { return x.st.key + rb * roots[x.root].dayS.back(); };
+              sort(next.begin(), next.end(), [&](const Node& x, const Node& y) { return kf(x) > kf(y); }); }
             if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
             nodes = std::move(next);
             g_lookL = lv;
@@ -2555,7 +2655,10 @@ int main(int argc, char** argv) {
     opt.w.reoptMode = stoi(arg(argc, argv, "--reopt-mode", "0"));
     opt.recomb = stoi(arg(argc, argv, "--recomb", "0"));
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
+    opt.rootBonus = stod(arg(argc, argv, "--root-bonus", "0"));  // chọn gốc: thêm a * suất ngày hôm nay vào khóa beam nhìn trước
     opt.w.segdp = stoi(arg(argc, argv, "--segdp", "0"));
+    opt.w.rdv = stoi(arg(argc, argv, "--rdv", "0"));
+    opt.w.refpl = stoi(arg(argc, argv, "--refpl", "0"));
     opt.w.brandRelax = stod(arg(argc, argv, "--brand-relax", "0"));
     opt.w.brandLow = stod(arg(argc, argv, "--brand-low", "2"));
     opt.w.fuelKeep = stod(arg(argc, argv, "--w-fuel", "0.004"));
