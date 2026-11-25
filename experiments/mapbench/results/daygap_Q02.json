@@ -1,0 +1,106 @@
+{
+ "m\u00ecnh": [
+  {
+   "real": 77,
+   "bound": 93,
+   "optimal": false
+  },
+  {
+   "real": 85,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 61,
+   "bound": 81,
+   "optimal": false
+  },
+  {
+   "real": 89,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 89,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 92,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 56,
+   "bound": 78,
+   "optimal": false
+  },
+  {
+   "real": 83,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 39,
+   "bound": 62,
+   "optimal": false
+  },
+  {
+   "real": 90,
+   "bound": 96,
+   "optimal": false
+  }
+ ],
+ "78@1795592527": [
+  {
+   "real": 78,
+   "bound": 93,
+   "optimal": false
+  },
+  {
+   "real": 86,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 60,
+   "bound": 81,
+   "optimal": false
+  },
+  {
+   "real": 90,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 90,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 93,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 58,
+   "bound": 78,
+   "optimal": false
+  },
+  {
+   "real": 84,
+   "bound": 96,
+   "optimal": false
+  },
+  {
+   "real": 40,
+   "bound": 63,
+   "optimal": false
+  },
+  {
+   "real": 89,
+   "bound": 96,
+   "optimal": false
+  }
+ ]
+}
