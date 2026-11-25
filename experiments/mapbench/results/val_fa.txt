@@ -1,0 +1,15 @@
+[fa1] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 859] max 5.53s/ngày lỗi [] k
+[fa1] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 731] max 5.53s/ngày lỗi [] khun
+[fa1] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 955] max 5.56s/ngày lỗi [] k
+[fa1] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 882] max 5.58s/ngày lỗi [
+[fa1] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 326] max 5.61s/ngày lỗi [] khun
+[fa1] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 314] max 5.5s/ngày lỗi [] khung
+[fa0] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 861] max 5.5s/ngày lỗi [] kh
+[fa0] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 734] max 5.6s/ngày lỗi [] khung
+[fa0] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 955] max 5.51s/ngày lỗi [] k
+[fa0] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 882] max 5.61s/ngày lỗi [
+[fa0] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 328] max 5.6s/ngày lỗi [] khung
+[fa0] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 311] max 5.51s/ngày lỗi [] khun
+Nửa B (mình, Mock Q03-06/11/18): fa1 3067 vs fa0 3071
+Nửa A (btl-ttud-00): Practice fa1 D 1589 Q 2177 vs fa0 D 1591 Q 2180; Mock Q01-02 fa1 1497 vs fa0 1505
+Tổng: Mock Q 4564 vs 4576, Practice D 1589 vs 1591, Q 2177 vs 2180 -> bỏ --fuel-alloc
