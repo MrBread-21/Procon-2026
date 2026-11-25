@@ -993,7 +993,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; int hardBusy = 2; double polishMs = 0; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; long coverIters = 500000; int coverRestarts = 8; int hardBusy = 2; double polishMs = 0; };
 
 struct MState {
     vector<AState> ag;
@@ -1076,7 +1076,8 @@ static vector<vector<int>> partitionSpots(const Tables& tb, int P, uint64_t seed
 }
 // Phủ loại: chọn một spot đại diện cho mỗi loại rồi chia thành P đường (xuất phát tự do), cực tiểu đường dài nhất.
 // Đây là số bước một ngày cần để mỗi loại có ít nhất một xe ghé (đường thông, SA nên là ước lượng trên của tối ưu).
-static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms) {
+// iters > 0: dừng theo số vòng lặp (kết quả không phụ thuộc máy bận/rảnh); iters = 0: theo đồng hồ ms như cũ.
+static int coverRun(const Tables& tb, int P, uint64_t seed, double ms, long iters, long* itersDone) {
     mt19937_64 rng(seed);
     auto rnd = [&](int n) { return (int)(rng() % (uint64_t)n); };
     vector<vector<int>> of(NBR);
@@ -1100,9 +1101,16 @@ static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms) {
     };
     double cur = cost(perm, cuts, rep), best = cur;
     auto t0 = chrono::steady_clock::now();
-    for (long it = 0;; it++) {
-        if ((it & 1023) == 0 && chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms) break;
-        double frac = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() / ms;
+    long it = 0;
+    for (;; it++) {
+        double frac;
+        if (iters > 0) {
+            if (it >= iters) break;
+            frac = (double)it / iters;
+        } else {
+            if ((it & 1023) == 0 && chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms) break;
+            frac = chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() / ms;
+        }
         double T = 20000.0 * pow(0.0005, frac);
         vector<int> np = perm, nc = cuts, nr = rep;
         int r = rnd(12);
@@ -1121,7 +1129,25 @@ static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms) {
             best = min(best, cur);
         }
     }
+    if (itersDone) *itersDone = it;
     return (int)(best / 1000);
+}
+// Makespan phủ mọi loại: restarts lượt SA độc lập (seed khác nhau, chạy song song), lấy nhỏ nhất. Một lượt theo đồng hồ
+// dao động 51–56 ngay quanh ngưỡng HARD (Practice Q2: 0.75 × 74 = 55.5) và tăng khi máy bận (lượt thật 61) -> xếp nhầm.
+static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms, long iters = 0, int restarts = 1) {
+    restarts = max(1, restarts);
+    vector<int> r(restarts);
+    vector<long> done(restarts);
+    vector<thread> th;
+    for (int k = 0; k < restarts; k++)
+        th.emplace_back([&, k]() { r[k] = coverRun(tb, P, seed + 7919ULL * k, ms, iters, &done[k]); });
+    for (auto& x : th) x.join();
+    if (getenv("HEXUDON_COVER_DEBUG")) {
+        fprintf(stderr, "  cover runs:");
+        for (int k = 0; k < restarts; k++) fprintf(stderr, " %d(%ld it)", r[k], done[k]);
+        fprintf(stderr, "\n");
+    }
+    return *min_element(r.begin(), r.end());
 }
 // Gieo kế hoạch ngày theo vùng: ghép xe-vùng (vét cạn hoán vị), mỗi xe đi hết vùng từ đầu gần hơn
 static DayPlan territorySeedFixed(const Common& cm, int day, const DayStart& s0, const Tables& tb, int S) {
@@ -1505,7 +1531,9 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         if (!mf.empty()) { ifstream f(mf); string tag; int v, m; if (f >> tag >> v >> m && tag == "mode") { hard = v; mk = m; } }
         if (hard < 0) {
             Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
-            mk = coverMakespan(t0, cm.NP, opt.seed * 17 + 3, opt.coverMs);
+            // 8 lượt × 500k vòng (≈ 400 ms/lượt khi rảnh), lấy min: tất định, không phụ thuộc tải. Bộ map: chỉ đổi 3 map
+            // vốn lật dễ/khó giữa các lần (m28_q2, m28_q5, gen_eight_0 -> luôn dễ); mọi map khó vẫn HARD.
+            mk = coverMakespan(t0, cm.NP, opt.seed * 17 + 3, opt.coverMs, opt.coverIters, opt.coverRestarts);
             hard = (mk > opt.coverFrac * minS || BUSY * PLAYERS <= opt.hardBusy) ? 1 : 0;
             if (!mf.empty()) { ofstream f(mf); f << "mode " << hard << " " << mk << "\n"; }
         }
@@ -2002,6 +2030,8 @@ int main(int argc, char** argv) {
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
     opt.coverMs = stod(arg(argc, argv, "--cover-ms", "400"));
+    opt.coverIters = stol(arg(argc, argv, "--cover-iters", "500000"));  // 0 = theo đồng hồ --cover-ms (cũ, dao động)
+    opt.coverRestarts = stoi(arg(argc, argv, "--cover-restarts", "8"));
     opt.hardBusy = stoi(arg(argc, argv, "--hard-busy", "2"));
     opt.polishMs = stod(arg(argc, argv, "--polish", "0"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
@@ -2221,7 +2251,9 @@ int main(int argc, char** argv) {
             printf("%4d  %-10s  %d  %3d     %4d %4d   (%.1f / %.1f) %s\n", (int)oi + 1, ks.c_str(), r.ok, r.distinct, r.D, r.Q,
                    meanD[c], meanQ[c], r.ok ? "" : r.err.c_str());
         }
-        if (!order.empty()) {
+        // Không đội hình nào chạy xong lượt nào (máy bận lúc dựng bảng): không in "best" để client dùng bộ chọn Python.
+        // Trước đây thứ tự khi mọi cnt = 0 là tuỳ ý và từng in "best 0,0,0,0,0" (toàn tuần tra, không xe tiếp tế).
+        if (!order.empty() && cnt[order[0]] > 0) {
             printf("best ");
             for (int i = 0; i < NA; i++) printf("%s%d", i ? "," : "", cands[order[0]][i]);
             printf("\n");

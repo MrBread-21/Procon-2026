@@ -19,21 +19,26 @@ from hexudon.cpp_bridge import DEFAULT_FLAGS, auto_of, binary_for, prepare, stat
 from hexudon.model import Agent, Board, State  # noqa: E402
 
 
-def snapshots(question, team):
-    """Lần chơi gần nhất của đội: {days_submitted: (cells, fuel, kinds)} và Q từng ngày."""
-    path = ROOT / "results/mock_rounds/harvest_days.jsonl"
-    runs, current = [], None
+def snapshots(question, team, data=None, starts_at=None):
+    """Lần chơi gần nhất của đội: {days_submitted: (cells, fuel, kinds, servings)}, và startsAt của vòng đó.
+
+    data: harvest_days.jsonl của máy này (khóa days_submitted) hoặc mock_days.jsonl của server (khóa days, starts_at).
+    """
+    path = Path(data) if data else ROOT / "results/mock_rounds/harvest_days.jsonl"
+    runs, current, key = [], None, None
     for line in path.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         info = row.get("teams", {}).get(team)
         if row.get("question") != question or not info or "cells" not in info:
             continue
-        day = info["days_submitted"]
-        if current is None or day < max(current):
-            current = {}
-            runs.append(current)
+        if starts_at is not None and row.get("starts_at") != starts_at:
+            continue
+        day = info.get("days_submitted", info.get("days"))
+        if current is None or day < max(current) or row.get("starts_at") != key:
+            current, key = {}, row.get("starts_at")
+            runs.append((key, current))
         current[day] = (info["cells"], info["fuel"], info["kinds"], info["servings"])
-    return runs[-1] if runs else {}
+    return runs[-1] if runs else (None, {})
 
 
 def main():
@@ -43,24 +48,34 @@ def main():
     parser.add_argument("--threads", type=int, default=7)
     parser.add_argument("--budget", type=float, default=6.0)
     parser.add_argument("--bin", default=str(ROOT / "cpp/hexudon.exe"))
+    parser.add_argument("--data", help="mock_days.jsonl của server (mặc định harvest_days.jsonl của máy này)")
+    parser.add_argument("--starts-at", type=float, help="chọn vòng theo startsAt (mặc định vòng gần nhất)")
+    parser.add_argument("--extra", default="", help="cờ day thêm sau DEFAULT_FLAGS, ví dụ \"--w-spotend 0 --w-fuel 0\"")
+    parser.add_argument("--days", default="", help="chỉ chạy các ngày này, ví dụ 1,2,8")
     args = parser.parse_args()
-    snap = snapshots(args.question, args.team)
+    starts_at, snap = snapshots(args.question, args.team, args.data, args.starts_at)
     if not snap:
         sys.exit(f"Chưa có ảnh chụp cells của đội {args.team} ở {args.question}.")
-    cfg = json.loads((ROOT / f"experiments/mapbench/maps/real_old_M_{args.question}.json").read_text(encoding="utf-8-sig"))
+    config_file = Path(args.data).parent / "configs" / f"{args.question}_{int(starts_at)}.json" if args.data and starts_at else None
+    if config_file is None or not config_file.exists():
+        config_file = ROOT / f"experiments/mapbench/maps/real_old_M_{args.question}.json"
+    print(f"đề {config_file.name}", flush=True)
+    cfg = json.loads(config_file.read_text(encoding="utf-8-sig"))
     players = cfg.get("players", 1) or 1
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
     any_day = next(iter(snap.values()))
     kinds = [0 if k == "patrol" else 1 for k in any_day[2]]
-    folder = ROOT / "experiments/mapbench/work" / f"replay_{args.question}_{args.team}"
+    folder = ROOT / "experiments/mapbench/work" / f"replay_{args.question}_{args.team}_{int(starts_at or 0)}{'_x' if args.extra else ''}"
     binary = binary_for(cfg, args.bin)
     problem = write_problem(cfg, folder)
     mode = prepare(cfg, kinds, folder, binary=binary, auto=auto_of(DEFAULT_FLAGS))
     every = {s["brand"] for s in cfg["spots"]}
     rows = []
     for d in range(1, len(cfg["daySteps"]) + 1):
-        theirs = snap[d][3] - snap[d - 1][3] if d in snap and (d == 1 or d - 1 in snap) else None
+        theirs = snap[d][3] - (snap[d - 1][3] if d > 1 else 0) if d in snap and (d == 1 or d - 1 in snap) else None
+        if args.days and str(d) not in args.days.split(","):
+            continue
         if d == 1:
             agents = [Agent(k, p, board.fuel_limit if k == 0 else 0) for k, p in zip(kinds, board.starts)]
         elif d - 1 in snap:
@@ -74,7 +89,7 @@ def main():
         sp.write_text(state_text(state), encoding="utf-8")
         out = folder / f"out_{d:02d}.txt"
         cmd = [str(binary), "day", str(problem), str(sp), str(out), "--budget-ms", str(int(args.budget * 1000)),
-               "--threads", str(args.threads), "--cache", str(folder / "cache.bin"), *DEFAULT_FLAGS]
+               "--threads", str(args.threads), "--cache", str(folder / "cache.bin"), *DEFAULT_FLAGS, *args.extra.split()]
         subprocess.run(cmd, capture_output=True, text=True, timeout=args.budget + 30)
         ours = None
         if out.exists():

@@ -47,20 +47,28 @@ ràng buộc phủ đủ loại mỗi ngày.
 - **Khoảng cách còn lại với DAU 2:** khoảng +1 suất mỗi ngày, rải đều mọi ngày. So theo ngày ở Q03 (`harvest_days.jsonl`) thấy họ hơn
   +1 +1 +1 +2 0 −1 +2 +2 0 +3. Không chỗ nào dồn vào ngày ngắn.
 
-**Practice trận 28** (25/11, mỗi câu một lượt, một máy, 7 luồng, `hexudon_auto2`):
+**Practice trận 28** (25/11 tối, mỗi câu một lượt, `play_match.py --single-machine`, 7 luồng; đây là điểm máy chủ
+đang giữ):
 
-| Câu | Loại | U | D / 320 | Q |
-|---|---|---|---|---|
-| Q1 | khó | 32 | **315** | 391 |
-| Q2 | dễ | 32 | 320 | 515 |
-| Q3 | khó | 32 | 320 | 475 |
-| Q4 | khó | 32 | **320** | 406 |
-| Q5 | dễ | 32 | 320 | 451 |
+| Câu | Loại | U | D / 320 | Q | Lượt sáng 25/11 |
+|---|---|---|---|---|---|
+| Q1 | khó | 32 | **313** | 387 | 315 / 391 |
+| Q2 | dễ | 32 | 320 | **520** | 320 / 515 |
+| Q3 | khó | 32 | 320 | 477 | 320 / 475 |
+| Q4 | khó | 32 | **319** | 404 | 320 / 406 |
+| Q5 | dễ | 32 | 320 | **453** | 320 / 451 |
 
-Ghi chú về Q1 và Q4:
-- **Q4:** lượt trên có `--single-machine`, tức client tự tính khung cặp ngày 5–6 trước ngày 1. Không có khung
-  thì Q4 luôn mất 1 loại ở ngày 5 (được 319).
+Ghi chú:
+- **Q2, Q5 (sửa `coverMakespan`):** trước bản sửa, hai câu này có lúc bị xếp nhầm là khó và chỉ được 504 / 438.
+  Nguyên nhân: ước lượng số bước phủ đủ loại (`--auto 2`) là SA chạy theo đồng hồ 400 ms; máy bận thì ra số lớn hơn
+  (Q2: 53 lúc rảnh, 61 lúc bận, ngưỡng 55,5). Nay chạy 8 lượt × 500k vòng lặp rồi lấy min: kết quả tất định.
+  Trên bộ map, chỉ 3 map vốn lật dễ/khó đổi sang luôn dễ (m28_q2, m28_q5, gen_eight_0); mọi map khó vẫn khó.
+- **Q4:** client tự tính khung cặp ngày 5–6 trước ngày 1. Các lượt có xe tiếp tế ở vị trí 4 được 320 (3/3);
+  các lượt có xe tiếp tế ở vị trí 1 được 319 (2/2). `pick` (200 ms/ngày mô phỏng) chọn gần như ngẫu nhiên giữa các
+  đội hình này, nên D của Q4 phụ thuộc vào đội hình được chọn.
 - **Q1:** một lượt dao động 313–317. Cặp ngày 7–8 vừa ngắn vừa thiếu xăng, và khung không giúp được.
+- **`pick` không còn trả đội hình toàn tuần tra khi không mô phỏng kịp lượt nào** (máy bận). Trước đây nó in
+  `best 0,0,0,0,0` và client dùng luôn. Nay client chuyển sang bộ chọn Python.
 
 **Khung cặp ngày (`pair_study`) mặc định không ràng buộc xăng** (2646da7). Lý do: khung chỉ để hướng đường đi,
 còn solver `day` tự giữ xăng. Số đo một lượt, 22 s:
