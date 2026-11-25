@@ -1,6 +1,10 @@
 """Mock Contest: thu kết quả mọi vòng của mọi câu (kể cả vòng mình không chơi) để biết các đội khác.
 
-    python -X utf8 experiments/mock_harvest.py [--match 14] [--every 20]
+    python -X utf8 experiments/mock_harvest.py [--match 14] [--every 8] [--env .env] [--out DIR]
+
+Chạy được trên máy khác (home server, Linux/Windows): chỉ cần Python >= 3.10, thư mục src/ và file .env có
+HEXUDON_TOKEN (hoặc biến môi trường HEXUDON_TOKEN). Không cần C++, không nộp bài. Token hết hạn hoặc mạng lỗi
+thì in cảnh báo vào harvest.txt và thử lại, đọc lại .env mỗi lần nên chỉ cần thay token, không cần khởi động lại.
 
 Chỉ gửi GET. Mỗi --every giây đọc trạng thái mọi câu; câu nào sang 'finished' thì đọc ngay /api/game/result
 và trạng thái từng đội (số ngày nộp, xăng còn lại, xe tiếp tế = xe không có xăng) trước khi câu tự reset.
@@ -18,7 +22,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from hexudon.live_api import LiveAPI, list_matches  # noqa: E402
+from hexudon.live_api import APIError, LiveAPI, list_matches  # noqa: E402
 from hexudon.map_analysis import bounds_by_supply  # noqa: E402
 from hexudon.model import Board  # noqa: E402
 
@@ -29,24 +33,66 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--match", type=int, default=14)
     parser.add_argument("--every", type=float, default=8.0)
+    parser.add_argument("--env", default=str(ROOT / ".env"))
+    parser.add_argument("--out", help="Thư mục ghi kết quả (mặc định results/mock_rounds)")
     args = parser.parse_args()
-    api = LiveAPI(str(ROOT / ".env"))
-    match = next(m for m in list_matches(api) if m["id"] == args.match)
+    global OUT
+    if args.out:
+        OUT = Path(args.out)
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    def warn(text):
+        line = f"!! {datetime.now():%d/%m %H:%M:%S} {text}"
+        print(line, flush=True)
+        with (OUT / "harvest.txt").open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+    def connect():
+        """Đọc lại .env và danh sách trận tới khi được (token mới, mạng có lại)."""
+        while True:
+            try:
+                api = LiveAPI(args.env)
+                if api.expires_at and api.expires_at < time.time():
+                    raise APIError(401, "token đã hết hạn")
+                match = next(m for m in list_matches(api) if m["id"] == args.match)
+                if api.expires_at:
+                    print(f"token còn {(api.expires_at - time.time()) / 3600:.1f} giờ", flush=True)
+                return api, match
+            except Exception as error:
+                warn(f"chưa kết nối được ({type(error).__name__}: {str(error)[:120]}); thử lại sau 5 phút. "
+                     f"Token hết hạn thì thay HEXUDON_TOKEN trong {args.env}.")
+                time.sleep(300)
+
+    api, match = connect()
     names = {str(t["id"]): t["name"] for t in match["teams"]}
     me = str(api.team_id)
     questions = {q["name"]: q["id"] for q in match["questions"]}
     bounds = {}
     last = {name: None for name in questions}
     seen_day = {}
-    OUT.mkdir(parents=True, exist_ok=True)
+    failures, beat = 0, time.time()
     text = (OUT / "harvest.txt").open("a", encoding="utf-8")
     text.write(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu thu, trận {args.match}\n")
     text.flush()
     while True:
+        if api.expires_at and api.expires_at - time.time() < 1800 and time.time() - beat > 600:
+            warn(f"token còn {(api.expires_at - time.time()) / 60:.0f} phút; thay HEXUDON_TOKEN trong {args.env}.")
+            beat = time.time()
         for name, gid in questions.items():
             try:
                 state = api.request("GET", "/api/game/state", game_id=gid, timeout=10)
+                failures = 0
+            except APIError as error:
+                if error.status in (401, 403):
+                    warn(f"máy chủ từ chối token ({error.status}); chờ token mới.")
+                    api, match = connect()
+                    break
+                failures += 1
+                continue
             except Exception:
+                failures += 1
+                if failures == 40:
+                    warn("mạng/máy chủ lỗi liên tục (40 lần); vẫn tiếp tục thử.")
                 continue
             status = state.get("status")
             # Mỗi lần máy chủ sang ngày mới: chụp tổng suất, số loại và xăng của mọi đội đã nộp bài,
