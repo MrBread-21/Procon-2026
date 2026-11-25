@@ -243,6 +243,15 @@ python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp
 ```
 `--single-machine` ở Practice: trước ngày 1, client tính khung cho mọi cặp ngày ngắn bằng toàn bộ luồng, tối đa 240 s mỗi cặp. Đây là việc máy B làm khi thi.
 
+Thử Practice với portfolio hai máy (máy B chạy trên cùng máy hoặc máy khác, chia luồng):
+
+```powershell
+python -X utf8 play_match.py Q4 --match 28 --algorithm cpp --mode practice --cpp-threads 4 --single-machine --peer-dir --run-dir results\live\p2m_Q4
+$env:PYTHONPATH = "src"; python -X utf8 -m hexudon.machine_b <game_id> --dest results\live\p2m_Q4\cpp --portfolio --threads 4 --practice
+```
+
+Practice báo hạn ngày bằng 0, nên máy B cần `--practice` để lập bài theo `daySeconds`. Lượt 25/11, Q4: 320/405.
+
 Practice là tất định, nên có thể chạy cả trận offline rồi nộp. Cách này không dùng được khi thi:
 
 ```powershell
@@ -327,7 +336,24 @@ Tài liệu phần Python cũ: [docs/auto_submit.md](docs/auto_submit.md), [docs
 
   Hướng đang thử là tìm kiếm nhiều ngày có cấu trúc khác, làm trong `cpp/hexudon_x.cpp`. Chỉ đưa vào bản thi khi
   một lượt trên 8 Mock + 5 Practice + bộ map khó không giảm U/D.
+- **Vì sao DAU 2 hơn ở Mock Q03 (đêm 25–26/11).**
+  - Map Mock của mỗi câu cố định qua mọi vòng.
+  - DAU 1 là bot chơi mọi vòng, điểm phẳng; DAU 2 ít chơi, mỗi ngày ra cùng một giá trị ở các vòng khác nhau.
+    Không thấy dấu hiệu học tăng cường.
+  - Trần CP-SAT từng ngày (`experiments/mapbench/day_gap.py`) từ vị trí đầu ngày: mình 901, DAU 900, nên vị
+    trí không kém.
+  - DAU hơn ở lộ trình trong ngày dài khi bình xăng nhỏ (bình 161, đi đường tốn 2 xăng/ô, phải hẹn xe tiếp tế
+    nhiều lần). Ví dụ ngày 7: DAU 116 (tối ưu), mình 113–115.
+  - Đã thử và full-match nhiễu hoặc âm: seed lộ trình CP-SAT (bỏ qua xăng, quá chậm), `--rdv`/`--refpl`,
+    `--root-bonus`, `--fuel-alloc`, `--hard-far`.
+  - 6 s so với 20 s/ngày trên 8 Mock: 5591 so với 5588. Giữ 6 s.
+- **Diễn tập hai máy:** `experiments/rehearse_timed.py --machine-b-threads 4 --algorithm cpp` chạy máy B trong cùng
+  tiến trình với máy chủ giả.
+  - Practice Q4: khung gửi kịp, A chọn bài B 5/10 ngày.
+  - Mock Q03 (dễ): A chốt khoảng 5,5 s, bài B tới muộn bị bỏ, không nộp lại muộn.
+  - Practice không tính giờ nên máy B cần `--practice`.
 - **Q1 (trận 28):** D 313–317. Cặp ngày 7–8 vừa ngắn vừa thiếu xăng.
-- **Tập dượt hai máy thật qua LAN:** chưa làm, gồm máy B 16 luồng và thư mục chia sẻ.
+- **Tập dượt hai máy thật qua LAN:** chưa làm, gồm máy B 16 luồng và thư mục chia sẻ. Đường chạy hai máy đã
+  được diễn tập trên một máy (xem trên).
 - **Theo dõi Mock:** `experiments/mock_loop.py` chơi liên tục, mặc định bản greedy điểm thấp để không lộ sức.
   `experiments/mock_harvest.py` ghi mọi vòng và từng ngày của mọi đội vào `results/mock_rounds/`.
