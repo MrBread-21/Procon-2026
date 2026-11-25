@@ -360,6 +360,7 @@ static void computeRef(const DayPlan& P, const DayStart& s, const Tables& tb, in
     }
 }
 
+static int g_fuelAlloc = 0;  // --fuel-alloc
 static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, const Tables& tb, const RefInfo& ri,
                           int endReserve, vector<Seg>* segs, int* arrT = nullptr, int* arrN = nullptr) {
     const int n = min<int>(R.size(), MAXROUTE + 4);
@@ -377,6 +378,31 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
     }
     if (n > 0) need[n - 1] = R[n - 1] < 0 ? 0 : endReserve;
     for (int i = n - 2; i >= 0; i--) need[i] = (R[i + 1] < 0 ? 0 : need[i + 1]) + leg[i + 1];
+    // --fuel-alloc: giữa hai lần tiếp xăng, chặng nào đi nhanh chọn theo thời gian tiết kiệm trên mỗi đơn vị xăng thêm
+    // (tham lam theo tỉ lệ) thay vì nhanh từ đầu tới khi xăng chỉ còn đủ đi tiết kiệm.
+    int8_t fast[MAXROUTE + 8];
+    if (g_fuelAlloc) {
+        int a = 0;
+        while (a < n) {
+            int b = a; while (b < n && R[b] >= 0) b++;  // [a, b) chặng spot, b = mốc tiếp xăng hoặc n
+            int F0 = a == 0 ? fuel : FUEL;
+            int E = 0; for (int i = a; i < min(b + 1, n); i++) E += leg[i];
+            int slack = F0 - E - (b >= n ? endReserve : 0);
+            struct L { double r; int i, df; } ls[MAXROUTE + 8]; int nl = 0;
+            for (int i = a; i < b; i++) {
+                int pv = i == 0 ? start : rep[i - 1];
+                int ff = tb.f(0, pv, rep[i]), lf = tb.f(1, pv, rep[i]), ft = tb.t(0, pv, rep[i]), lt = tb.t(1, pv, rep[i]);
+                int df = ff - lf, dt = lt - ft;
+                fast[i] = 0;
+                if (dt <= 0) continue;
+                if (df <= 0) { fast[i] = 1; slack -= df; continue; }
+                ls[nl++] = {(double)dt / df, i, df};
+            }
+            sort(ls, ls + nl, [](const L& x, const L& y) { return x.r > y.r; });
+            for (int k = 0; k < nl; k++) if (ls[k].df <= slack) { fast[ls[k].i] = 1; slack -= ls[k].df; }
+            a = b + 1;
+        }
+    }
 
     RouteRes o;
     int cur = start, t = 0, f = fuel;
@@ -388,7 +414,8 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
         if (v >= 0) {
             int ft = tb.t(0, cur, v), ff = tb.f(0, cur, v), lt = tb.t(1, cur, v), lf = tb.f(1, cur, v);
             int m;
-            if (f - ff >= need[i]) m = 0;
+            if (g_fuelAlloc && !fast[i] && f >= lf) m = 1;
+            else if (f - ff >= need[i]) m = 0;
             else if (f >= lf) m = 1;
             else { o.dead += n - i; break; }
             int tt = t + (m ? lt : ft);
@@ -2655,6 +2682,7 @@ int main(int argc, char** argv) {
     opt.w.reoptMode = stoi(arg(argc, argv, "--reopt-mode", "0"));
     opt.recomb = stoi(arg(argc, argv, "--recomb", "0"));
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
+    g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
     opt.rootBonus = stod(arg(argc, argv, "--root-bonus", "0"));  // chọn gốc: thêm a * suất ngày hôm nay vào khóa beam nhìn trước
     opt.w.segdp = stoi(arg(argc, argv, "--segdp", "0"));
     opt.w.rdv = stoi(arg(argc, argv, "--rdv", "0"));
