@@ -13,7 +13,7 @@ for d in $DAYS; do
     tag=$(echo "$BIN$EX$s$d" | md5sum | cut -c1-8)
     [ -f $RUN/cache.bin ] && { cp $RUN/cache.bin $W/c_$tag.bin; cp $RUN/cache.bin.mode $W/c_$tag.bin.mode; } || rm -f $W/c_$tag.bin*
     $BIN day $RUN/problem.txt $RUN/state_$d.txt $W/o_$tag.txt --budget-ms $B --threads 4 --cache $W/c_$tag.bin --auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --seed $s $EX 2>$W/e_$tag.log >/dev/null
-    line="$line $(grep -m1 '^score' $W/o_$tag.txt | cut -d' ' -f3)"
+    line="$line $(grep -m1 '^score' $W/o_$tag.txt | cut -d' ' -f2,3 | tr ' ' /)"
   done
   echo "$line"
 done
