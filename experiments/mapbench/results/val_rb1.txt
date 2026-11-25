@@ -1,0 +1,27 @@
+[rb1 M] real_old_M_Q01           [0, 1, 0, 0] D_ref 200 | [20, 200, 733] max 5.58s/ngày lỗi [] khung [] D/n
+[rb1 M] real_old_M_Q02           [1, 0, 0, 0] D_ref 200 | [20, 200, 754] max 5.59s/ngày lỗi [] khung [] D/n
+[rb1 M] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 866] max 5.59s/ngày lỗi [] khung [] 
+[rb1 M] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 734] max 5.48s/ngày lỗi [] khung [] D/n
+[rb1 M] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 952] max 5.64s/ngày lỗi [] khung [] 
+[rb1 M] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 877] max 5.5s/ngày lỗi [] khung [
+[rb1 M] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 328] max 5.56s/ngày lỗi [] khung [] D/n
+[rb1 M] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 314] max 5.73s/ngày lỗi [] khung [] D/n
+[rb1 P] real_m28_q1              [0, 0, 0, 1, 0] D_ref 320 | [32, 312, 374] max 5.53s/ngày lỗi [] khung [] 
+[rb1 P] real_m28_q2              [0, 0, 0, 0, 1] D_ref 320 | [32, 320, 500] max 5.46s/ngày lỗi [] khung [] 
+[rb1 P] real_m28_q3              [0, 0, 1, 0, 0] D_ref 320 | [32, 320, 459] max 5.49s/ngày lỗi [] khung [] 
+[rb1 P] real_m28_q4              [0, 1, 0, 0, 0] D_ref 320 | [32, 319, 389] max 5.42s/ngày lỗi [] khung [] 
+[rb1 P] real_m28_q5              [0, 1, 0, 0, 0] D_ref 320 | [32, 320, 445] max 5.6s/ngày lỗi [] khung [] D
+[r3b M] real_old_M_Q01           [0, 1, 0, 0] D_ref 200 | [20, 200, 740] max 5.96s/ngày lỗi [] khung [] D/n
+[r3b M] real_old_M_Q02           [1, 0, 0, 0] D_ref 200 | [20, 200, 754] max 5.52s/ngày lỗi [] khung [] D/n
+[r3b M] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 866] max 5.59s/ngày lỗi [] khung [] 
+[r3b M] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 736] max 5.55s/ngày lỗi [] khung [] D/n
+[r3b M] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 951] max 5.57s/ngày lỗi [] khung [] 
+[r3b M] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 883] max 5.55s/ngày lỗi [] khung 
+[r3b M] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 326] max 5.56s/ngày lỗi [] khung [] D/n
+[r3b M] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 313] max 5.63s/ngày lỗi [] khung [] D/n
+[r3b P] real_m28_q1              [0, 0, 0, 1, 0] D_ref 320 | [32, 313, 378] max 5.54s/ngày lỗi [] khung [] 
+[r3b P] real_m28_q2              [0, 0, 0, 0, 1] D_ref 320 | [32, 320, 519] max 5.52s/ngày lỗi [] khung [] 
+[r3b P] real_m28_q3              [0, 0, 1, 0, 0] D_ref 320 | [32, 320, 457] max 5.54s/ngày lỗi [] khung [] 
+[r3b P] real_m28_q4              [0, 1, 0, 0, 0] D_ref 320 | [32, 317, 393] max 5.47s/ngày lỗi [] khung [] 
+[r3b P] real_m28_q5              [0, 1, 0, 0, 0] D_ref 320 | [32, 320, 451] max 5.54s/ngày lỗi [] khung [] 
+Tổng: rb1 (--root-bonus 1) Mock Q 5558, Practice D 1591 Q 2167 | base r3b Mock Q 5569, Practice D 1590 Q 2198 (8 Mock + 5 Practice, 6 s, 4 luồng, một lượt)
