@@ -366,6 +366,7 @@ class CppSession:
         def key(actions, look, other_look):
             r = simulate_day(self.board, self.state, actions, steps).state
             same = look is not None and other_look is not None and look[0] == other_look[0] and look[0] > 0
+            same = same and os.environ.get("HEXUDON_PICK") != "today"  # đo: chỉ xét loại/suất hôm nay
             return (len(r.brands), r.daily_sum) + ((look[1], look[2]) if same else ()) + (r.portions,)
 
         try:  # lỗi bất ngờ ở phần máy B không được làm mất bài của máy A

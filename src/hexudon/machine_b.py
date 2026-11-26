@@ -112,10 +112,25 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
             break
 
 
-def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags):
+def plan_key(body, pick=None):
+    """Khóa xếp bài máy B (giống CppSession.best): loại hôm nay, rồi D/Q nhìn trước (dòng look), rồi suất hôm nay.
+
+    pick="today" (hoặc HEXUDON_PICK=today): bỏ look, chỉ (loại, suất) hôm nay.
+    """
+    score = next((l.split() for l in body.splitlines() if l.startswith("score")), None)
+    look = next((l.split() for l in body.splitlines() if l.startswith("look")), None)
+    brands, servings = (int(score[1]), int(score[2])) if score and len(score) >= 3 else (-1, -1)
+    if (pick or os.environ.get("HEXUDON_PICK")) == "today" or not look or len(look) < 4:
+        return (brands, servings)
+    return (brands, int(look[2]), int(look[3]), servings)
+
+
+def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, runs=1, parallel=True):
     """Một ngày portfolio: lập bài từ trạng thái `text` (file máy A), ghi dest/day_XX_seedB.txt.
 
-    Khung cặp ngày lấy từ dest (chỉ khung khả thi đã gửi máy A: hai máy dùng cùng khung). Trả dòng score hoặc None.
+    runs > 1: chạy bấy nhiêu seed (seed trong flags + 100·i), song song chia đều `threads` (parallel=False: lần lượt,
+    mỗi lượt đủ `threads`, chỉ dùng khi đo), rồi gửi bài tốt nhất theo plan_key. Khung cặp ngày lấy từ dest (chỉ
+    khung khả thi đã gửi máy A: hai máy dùng cùng khung). Trả dòng score hoặc None.
     """
     state_path = folder / f"state_{day + 1:02d}.txt"
     state_path.write_bytes(text)
@@ -124,28 +139,63 @@ def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags):
             shutil.copyfile(dest / "cache.bin", folder / "cache.bin")
         except OSError:  # không chép được: `day` tự chia vùng trong giới hạn thời gian
             pass
-    out = folder / f"cpp_{day + 1:02d}.txt"
-    if out.exists():
-        out.unlink()
-    cmd = [str(binary), "day", str(problem), str(state_path), str(out), "--budget-ms", str(int(budget * 1000)),
-           "--threads", str(threads), "--cache", str(folder / "cache.bin"), "--warm", str(folder / "warm.txt"), *flags]
     frames = pair_files(dest)
-    if frames:
-        cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
-    with open(folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8") as day_log:
-        proc = subprocess.Popen(cmd, stdout=day_log, stderr=subprocess.STDOUT)
-        try:
-            proc.wait(timeout=budget + 1.5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-    if proc.returncode != 0 or not out.exists():
+    base = list(flags)
+    seed = 2
+    if "--seed" in base:
+        i = base.index("--seed")
+        seed = int(base[i + 1])
+        del base[i:i + 2]
+    each = max(1, threads // runs) if parallel else threads
+    jobs = []
+    for k in range(runs):
+        tag = "" if k == 0 else f"_{k + 1}"
+        out = folder / f"cpp_{day + 1:02d}{tag}.txt"
+        if out.exists():
+            out.unlink()
+        # mỗi lượt một cache/warm riêng: các tiến trình song song không ghi chồng lên nhau
+        cache = folder / ("cache.bin" if k == 0 else f"cache{tag}.bin")
+        if k and not cache.exists() and (folder / "cache.bin").exists():
+            shutil.copyfile(folder / "cache.bin", cache)
+            if (folder / "cache.bin.mode").exists():
+                shutil.copyfile(folder / "cache.bin.mode", str(cache) + ".mode")
+        cmd = [str(binary), "day", str(problem), str(state_path), str(out), "--budget-ms", str(int(budget * 1000)),
+               "--threads", str(each), "--cache", str(cache), "--warm", str(folder / f"warm{tag}.txt"), *base,
+               "--seed", str(seed + 100 * k)]
+        if frames:
+            cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
+        jobs.append((cmd, out, folder / f"cpp_{day + 1:02d}{tag}.log"))
+
+    def run(job):
+        cmd, out, log_path = job
+        with open(log_path, "w", encoding="utf-8") as day_log:
+            proc = subprocess.Popen(cmd, stdout=day_log, stderr=subprocess.STDOUT)
+            try:
+                proc.wait(timeout=budget + 1.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        return out.read_text(encoding="utf-8") if proc.returncode == 0 and out.exists() else None
+
+    if parallel and runs > 1:
+        results = [None] * runs
+        workers = [threading.Thread(target=lambda i=i: results.__setitem__(i, run(jobs[i]))) for i in range(runs)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+    else:
+        results = [run(job) for job in jobs]
+    found = [r for r in results if r]
+    if not found:
         return None
-    body = f"state {state_digest(state_path)}\n" + out.read_text(encoding="utf-8")
+    best = max(found, key=plan_key)
+    body = f"state {state_digest(state_path)}\n" + best
     tmp = dest / (peer_name(day) + ".tmp")
     tmp.write_text(body, encoding="utf-8")
     os.replace(tmp, dest / peer_name(day))
-    return next((line for line in body.splitlines() if line.startswith("score")), "score ?")
+    line = next((line for line in body.splitlines() if line.startswith("score")), "score ?")
+    return line + (f" (tốt nhất {len(found)}/{runs} seed)" if runs > 1 else "")
 
 
 def portfolio_loop(api, args, config, dest, folder, busy):
@@ -205,7 +255,8 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             day += 1
             continue
         threads = args.portfolio_threads if busy.is_set() else args.threads
-        score = peer_day(binary, problem, text, day, folder, dest, budget, threads, flags)
+        score = peer_day(binary, problem, text, day, folder, dest, budget, threads, flags,
+                         runs=1 if busy.is_set() else args.portfolio_runs)
         if score:
             log(f"Portfolio ngày {day + 1}: {score}, {budget:.1f} s, {threads} luồng -> {dest / peer_name(day)}.")
         else:
@@ -233,6 +284,10 @@ def main():
     parser.add_argument("--peer-margin", type=float, default=4.0,
                         help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở 3 s)")
     parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
+    parser.add_argument("--portfolio-runs", type=int, default=None,
+                        help="Số seed máy B chạy song song mỗi ngày (chia đều --threads), gửi bài tốt nhất; mặc định "
+                             "--threads // 5 trong [1, 4] (16 luồng: 3 seed × 5 luồng). 8 Mock, 6 s: A + 3 seed B "
+                             "5601/5601 vs A + 1 seed 5583/5589 vs một máy 5567/5583")
     parser.add_argument("--easy-seconds", type=float, default=6.0,
                         help="Đề dễ (cache.bin.mode của máy A = easy): dừng kịp trước khi máy A chốt bài sau ngần ấy "
                              "giây (bằng --cpp-easy-seconds của client); 0 = luôn chạy tới sát hạn ngày")
@@ -242,6 +297,8 @@ def main():
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
+    if args.portfolio_runs is None:
+        args.portfolio_runs = min(4, max(1, args.threads // 5))
     run(LiveAPI(args.env, args.base_url), args)
 
 
@@ -288,7 +345,8 @@ def run(api, args):
         log("Không có cặp ngày ngắn cần khung; máy B rảnh.")
         return
     if args.portfolio:
-        log(f"Portfolio: seed {args.seed}, {args.threads} luồng ({args.portfolio_threads} khi pair_study chạy), "
+        log(f"Portfolio: seed {args.seed}, {args.portfolio_runs} seed/ngày, {args.threads} luồng "
+            f"({args.portfolio_threads} khi pair_study chạy), "
             f"dừng trước hạn ngày {args.peer_margin} s; ghi bài vào {dest}.")
         portfolio_loop(api, args, config, dest, work / "portfolio", busy)
     if worker is not None:

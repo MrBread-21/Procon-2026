@@ -25,7 +25,8 @@ from hexudon.model import Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
 
 BENCH = ROOT / "experiments/mapbench"
-FULL_PAIR = False  # --pair-full: máy B mạnh, dùng nguyên --pair-seconds cho mọi cặp
+FULL_PAIR = False
+PEER_RUNS = 1  # --peer-runs: số seed máy B mỗi ngày (chạy lần lượt, mỗi seed đủ --peer-threads)  # --pair-full: máy B mạnh, dùng nguyên --pair-seconds cho mọi cặp
 
 
 def frames(cfg, kinds, folder, binary, pair_bin, seconds, threads):
@@ -80,7 +81,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
             late.append(day + 1)
         if peer_seed:
             peer_day(binary_for(cfg, binary), peer_problem, session.state_path.read_bytes(), day, peer_folder, folder,
-                     budget, peer_threads or threads, peer_flags)
+                     budget, peer_threads or threads, peer_flags, runs=PEER_RUNS, parallel=False)
             actions, source, _ = session.best()
             sources.append(source)
         if actions is None:
@@ -111,11 +112,13 @@ def main():
     parser.add_argument("--pair-full", action="store_true",
                         help="Dùng nguyên --pair-seconds (giả lập máy B 16 luồng ~ 8 luồng × 2 thời gian)")
     parser.add_argument("--peer-seed", type=int, default=0, help="> 0: portfolio hai máy, seed của máy B")
+    parser.add_argument("--peer-runs", type=int, default=1, help="Số seed máy B mỗi ngày, gửi bài tốt nhất")
     parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
     parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1")
     args = parser.parse_args()
-    global FULL_PAIR
+    global FULL_PAIR, PEER_RUNS
     FULL_PAIR = args.pair_full
+    PEER_RUNS = args.peer_runs
     known = {}
     if args.kinds_from and Path(args.kinds_from).exists():
         known = {r["map"]: r.get("kinds") for r in json.loads(Path(args.kinds_from).read_text(encoding="utf-8"))}

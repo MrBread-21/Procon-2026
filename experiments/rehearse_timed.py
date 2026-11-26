@@ -144,6 +144,7 @@ def main():
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
     parser.add_argument("--machine-b-threads", type=int, default=0,
                         help="> 0: chạy máy B (khung cặp ngày + portfolio) trong một luồng với máy chủ giả; máy A --peer-dir")
+    parser.add_argument("--machine-b-runs", type=int, default=1, help="Số seed máy B chạy song song mỗi ngày")
     parser.add_argument("--cpp-easy-seconds", type=float, default=6.0, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 6 như client")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
@@ -179,7 +180,8 @@ def main():
                                         threads=args.machine_b_threads, margin=12.0, max_seconds=300.0,
                                         work=str(Path(folder) / "machine_b"), poll=1.0, portfolio=True,
                                         portfolio_threads=max(2, args.machine_b_threads // 3), peer_margin=4.0,
-                                        seed=2, practice=False, easy_seconds=args.cpp_easy_seconds)
+                                        seed=2, practice=False, easy_seconds=args.cpp_easy_seconds,
+                                        portfolio_runs=args.machine_b_runs)
             threading.Thread(target=machine_b.run, args=(server, b_args), daemon=True).start()
         with contextlib.redirect_stdout(log):
             try:
