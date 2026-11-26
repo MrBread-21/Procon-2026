@@ -50,7 +50,7 @@ def main():
     parser.add_argument("--bin", default=str(ROOT / "cpp/hexudon.exe"))
     parser.add_argument("--data", help="mock_days.jsonl của server (mặc định harvest_days.jsonl của máy này)")
     parser.add_argument("--starts-at", type=float, help="chọn vòng theo startsAt (mặc định vòng gần nhất)")
-    parser.add_argument("--extra", default="", help="cờ day thêm sau DEFAULT_FLAGS, ví dụ \"--w-spotend 0 --w-fuel 0\"")
+    parser.add_argument("--extra", default="", help="cờ day, ghi đè DEFAULT_FLAGS, ví dụ \"--rbeam 1 --w-look 0\"")
     parser.add_argument("--days", default="", help="chỉ chạy các ngày này, ví dụ 1,2,8")
     args = parser.parse_args()
     starts_at, snap = snapshots(args.question, args.team, args.data, args.starts_at)
@@ -89,7 +89,8 @@ def main():
         sp.write_text(state_text(state), encoding="utf-8")
         out = folder / f"out_{d:02d}.txt"
         cmd = [str(binary), "day", str(problem), str(sp), str(out), "--budget-ms", str(int(args.budget * 1000)),
-               "--threads", str(args.threads), "--cache", str(folder / "cache.bin"), *DEFAULT_FLAGS, *args.extra.split()]
+               "--threads", str(args.threads), "--cache", str(folder / "cache.bin"), *args.extra.split(), *DEFAULT_FLAGS]
+        # --extra đứng TRƯỚC: solver lấy lần xuất hiện đầu của mỗi cờ, nên ghi đè được cả cờ mặc định (vd --rbeam 1)
         subprocess.run(cmd, capture_output=True, text=True, timeout=args.budget + 30)
         ours = None
         if out.exists():
