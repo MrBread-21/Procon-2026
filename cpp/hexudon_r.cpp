@@ -1835,6 +1835,7 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
     return out;
 }
 
+static int g_rounds = 1;  // --rounds
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
@@ -1885,10 +1886,15 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     vector<Search*> finals;
     for (int it = 0; it < outer; it++) {
         int T = max(1, opt.threads);
-        vector<Search*> ss(T, nullptr);
+        // --rounds R (chỉ lượt gốc, salt 0): R đợt nối tiếp, mỗi đợt T luồng SA độc lập với 1/R thời gian -> T*R lời giải,
+        // giữ số gốc như cũ (tốt nhất theo total). Nhiều luồng giúp (4→8→16: 5575/5584/5601) còn nhiều thời gian thì không.
+        int RR = (salt == 0 && g_rounds > 1) ? g_rounds : 1;
+        vector<Search*> ss(T * RR, nullptr);
+        for (int rr = 0; rr < RR; rr++) {
         vector<thread> th;
-        for (int k = 0; k < T; k++) {
-            th.emplace_back([&, k]() {
+        for (int k0 = 0; k0 < T; k0++) {
+            th.emplace_back([&, k0, rr]() {
+                int k = k0 + rr * T;
                 Search* S = new Search(C, s0, opt.seed * 1000003ULL + d * 7919ULL + k * 104729ULL + it * 31ULL + salt * 15485863ULL);
                 DayPlan empty;
                 empty.R.assign(C.NP, {});
@@ -1936,12 +1942,13 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                     }
                 }
                 double pol = (it + 1 == outer && opt.polishMs > 0) ? min(opt.polishMs, 0.3 * dayMs / outer) : 0.0;
-                S->anneal(dayMs / outer - pol);
+                S->anneal(dayMs / outer / RR - pol);
                 if (pol > 0) S->polish(0, pol);
                 ss[k] = S;
             });
         }
         for (auto& x : th) x.join();
+        }
         sort(ss.begin(), ss.end(), [](Search* x, Search* y) { return x->total > y->total; });
         if (opt.recomb && T > 1 && it + 1 == outer) {
             // --recomb: các luồng giải cùng bài; xe gần như độc lập (kho đủ) nên lộ trình tốt nhất của từng xe có thể
@@ -1981,7 +1988,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
             if (B->total > before + 1e-9) g_recomb++;
         }
         int keepN = (it + 1 == outer) ? min<int>(max(1, M) * 2, T) : 1;
-        for (int k = keepN; k < T; k++) delete ss[k];
+        for (int k = keepN; k < (int)ss.size(); k++) delete ss[k];
         for (auto p : finals) delete p;
         finals.assign(ss.begin(), ss.begin() + keepN);
         warm = finals[0]->plan;
@@ -2683,6 +2690,7 @@ int main(int argc, char** argv) {
     opt.recomb = stoi(arg(argc, argv, "--recomb", "0"));
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
     g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
+    g_rounds = stoi(arg(argc, argv, "--rounds", "1"));
     opt.rootBonus = stod(arg(argc, argv, "--root-bonus", "0"));  // chọn gốc: thêm a * suất ngày hôm nay vào khóa beam nhìn trước
     opt.w.segdp = stoi(arg(argc, argv, "--segdp", "0"));
     opt.w.rdv = stoi(arg(argc, argv, "--rdv", "0"));
