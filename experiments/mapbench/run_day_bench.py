@@ -126,7 +126,7 @@ def main():
                         help="> 0: hậu xử lý mỗi ngày bằng day_polish (1 xe, ô cuối tự do, xăng thật), giây CP-SAT mỗi xe")
     parser.add_argument("--peer-runs", type=int, default=1, help="Số seed máy B mỗi ngày, gửi bài tốt nhất")
     parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
-    parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1")
+    parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1; {map} = tên map")
     args = parser.parse_args()
     global FULL_PAIR, PEER_RUNS, POLISH
     POLISH = args.polish
@@ -147,7 +147,7 @@ def main():
         try:
             row = play(cfg, kinds, args.budget, args.threads, folder, str(Path(args.bin).resolve()), args.flags.split(),
                        str(Path(args.pair_bin).resolve()), args.pair_seconds, args.peer_seed, args.peer_threads,
-                       args.pair_from)
+                       args.pair_from.format(map=name) if args.pair_from else None)
         except Exception as error:
             row = {"error": f"{type(error).__name__}: {error}"}
         row.update(map=name, kinds=kinds, secs=round(time.time() - started, 1),
