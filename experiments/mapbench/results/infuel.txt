@@ -1,0 +1,19 @@
+bắt đầu 13:05:00
+[real] real_old_M_Q01           [0, 1, 0, 0] D_ref 200 | [20, 200, 744] max 5.51s/ngày lỗi [] khu
+[real] real_old_M_Q02           [1, 0, 0, 0] D_ref 200 | [20, 200, 760] max 5.56s/ngày lỗi [] khu
+[real] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 870] max 5.54s/ngày lỗi [] 
+[real] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 732] max 5.49s/ngày lỗi [] khu
+[real] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 952] max 5.58s/ngày lỗi [] 
+[real] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 883] max 5.73s/ngày lỗi 
+[real] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 326] max 5.47s/ngày lỗi [] khu
+[real] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 313] max 5.61s/ngày lỗi [] khu
+[inf] real_old_M_Q01           [0, 1, 0, 0] D_ref 200 | [20, 200, 741] max 5.64s/ngày lỗi [] khun
+[inf] real_old_M_Q02           [1, 0, 0, 0] D_ref 200 | [20, 200, 759] max 5.55s/ngày lỗi [] khun
+[inf] real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 869] max 5.51s/ngày lỗi [] k
+[inf] real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 735] max 5.51s/ngày lỗi [] khun
+[inf] real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 950] max 5.64s/ngày lỗi [] k
+[inf] real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 886] max 6.0s/ngày lỗi []
+[inf] real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 326] max 5.48s/ngày lỗi [] khun
+[inf] real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 315] max 5.51s/ngày lỗi [] khun
+xong 13:11:53
+Tổng Q: bình 5000 = 5581, xăng thật = 5580 (cùng hexudon.exe 247815a+cdfd3db, 6 s, 4 luồng mỗi nhánh, chạy song song, một lượt)
