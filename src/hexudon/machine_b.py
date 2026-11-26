@@ -30,8 +30,11 @@ import threading
 import time
 
 from .cpp_bridge import (DEFAULT_FLAGS, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
-                         short_pairs, state_digest, write_problem)
+                         saved_mode, short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
+
+
+EASY_SLACK = 1.2  # giây chừa trên đề dễ: máy B ghi xong bài trước khi C++ máy A xong (~easy_seconds)
 
 
 def own_kinds(state, team):
@@ -175,7 +178,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
                     pass
             time.sleep(0.2)
             continue
-        idle = time.monotonic()
+        idle = seen = time.monotonic()  # máy B hỏi file mỗi 0,2 s: lúc thấy file ≈ lúc máy A bắt đầu C++
         text = path.read_bytes()
         asked = time.monotonic()
         try:
@@ -193,7 +196,11 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             # Không rõ hạn (mất mạng) hoặc Practice (máy chủ báo hạn 0 vì không tính giờ): ước theo config.
             left = secs[day] - 1.0
         budget = left - args.peer_margin - (time.monotonic() - asked)
-        if budget < 2:
+        if args.easy_seconds and saved_mode(dest) == "easy":
+            # Đề dễ: máy A chốt bài khi C++ của nó xong (~easy_seconds sau khi ghi state_XX.txt). Bài máy B phải có
+            # trước lúc đó, không thì bị bỏ; tính từ lúc thấy file (không dùng mtime: đồng hồ hai máy có thể lệch).
+            budget = min(budget, args.easy_seconds - EASY_SLACK - (time.monotonic() - seen))
+        if budget < (1.0 if args.easy_seconds and saved_mode(dest) == "easy" else 2):
             log(f"Portfolio ngày {day + 1}: chỉ còn {left:.1f} s; bỏ qua.")
             day += 1
             continue
@@ -226,6 +233,9 @@ def main():
     parser.add_argument("--peer-margin", type=float, default=4.0,
                         help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở 3 s)")
     parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
+    parser.add_argument("--easy-seconds", type=float, default=6.0,
+                        help="Đề dễ (cache.bin.mode của máy A = easy): dừng kịp trước khi máy A chốt bài sau ngần ấy "
+                             "giây (bằng --cpp-easy-seconds của client); 0 = luôn chạy tới sát hạn ngày")
     parser.add_argument("--practice", action="store_true",
                         help="Practice (không tính giờ, máy chủ báo hạn ngày 0): lập bài theo daySeconds của config, "
                              "không tính khung cặp ngày (máy A --single-machine tự tính trước ngày 1)")

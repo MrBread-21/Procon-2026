@@ -293,7 +293,8 @@ class CppSession:
         os.replace(tmp, self.state_path)
         if self.out_path.exists():
             self.out_path.unlink()
-        self.until = time.time() + budget + 1.0
+        self.started, self.budget = time.time(), budget
+        self.until = self.started + budget + 1.0
         flags = list(DEFAULT_FLAGS if flags is None or not len(flags) else flags)
         cmd = [str(binary_for(config, binary)), "day", str(problem), str(self.state_path), str(self.out_path),
                "--budget-ms", str(int(budget * 1000)), "--threads", str(threads),
@@ -331,12 +332,18 @@ class CppSession:
     def peer(self):
         """Bài máy B cho đúng trạng thái hôm nay (portfolio theo ngày): (actions, look) hoặc None.
 
-        Không chờ: máy B dừng trước máy A (~4 s trước hạn), chưa có file thì thôi. Bỏ bài lập từ trạng thái khác
+        Chờ tối đa tới lúc máy A định xong (bắt đầu + ngân sách); máy B dừng trước đó (đề dễ: easy_seconds - 1,2 s;
+        đề khó: ~4 s trước hạn ngày), chưa có file thì thôi. Bỏ bài lập từ trạng thái khác
         (mã băm không khớp), sai số dòng hoặc không hợp lệ theo simulator.
         """
         if self.peer_dir is None:
             return None
         path = self.peer_dir / peer_name(self.state.day)
+        # Solver máy A có thể dừng sớm (kế hoạch hội tụ) trước khi bài máy B tới; máy B nhắm xong trước hết ngân
+        # sách của A, nên chờ bài B tới đúng lúc A định xong (đề dễ: ~6 s), không quá. Đề khó A chạy hết ngân sách.
+        wait_until = self.started + self.budget - 0.2
+        while not path.exists() and time.time() < wait_until:
+            time.sleep(0.05)
         try:
             info = read_info(path)
             if info.get("state") != state_digest(self.state_path):
