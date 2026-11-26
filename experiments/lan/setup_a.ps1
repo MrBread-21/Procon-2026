@@ -17,10 +17,10 @@ $live = Join-Path $root "results\live"
 
 if ($StaticIp) {
     Write-Host "== Đặt IP tĩnh $StaticIp/24 cho cổng '$Adapter' (không gateway)"
-    Set-NetIPInterface -InterfaceAlias $Adapter -Dhcp Disabled
-    Get-NetIPAddress -InterfaceAlias $Adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-    New-NetIPAddress -InterfaceAlias $Adapter -IPAddress $StaticIp -PrefixLength 24 | Out-Null
+    # netsh: tắt DHCP IPv4 và đặt IP tĩnh trong một lệnh, chạy được cả khi chưa cắm dây
+    # (New-NetIPAddress báo "Inconsistent parameters ... Dhcp Enabled" khi DHCP IPv4 còn bật)
+    netsh interface ipv4 set address name="$Adapter" static $StaticIp 255.255.255.0
+    if ($LASTEXITCODE -ne 0) { throw "netsh không đặt được IP cho cổng '$Adapter' (xem tên cổng bằng Get-NetAdapter)" }
 }
 
 Write-Host "== Mạng Private + mở tường lửa chia sẻ file/ping"
