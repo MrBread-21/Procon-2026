@@ -1,0 +1,32 @@
+== Q03 thường
+ngày 1: mình từ vị trí của đội 78 = 68, đội 78 = 66
+ngày 2: mình từ vị trí của đội 78 = 78, đội 78 = 73
+ngày 3: mình từ vị trí của đội 78 = 102, đội 78 = 98
+ngày 4: mình từ vị trí của đội 78 = 119, đội 78 = 119
+ngày 5: mình từ vị trí của đội 78 = 45, đội 78 = 42
+ngày 6: mình từ vị trí của đội 78 = 100, đội 78 = 97
+ngày 7: mình từ vị trí của đội 78 = 114, đội 78 = 115
+ngày 8: mình từ vị trí của đội 78 = 76, đội 78 = 72
+ngày 9: mình từ vị trí của đội 78 = 106, đội 78 = 105
+ngày 10: mình từ vị trí của đội 78 = 55, đội 78 = 54
+chế độ easy; tổng các ngày so được: mình 863 / họ 841
+== Q03 tham
+ngày 1: mình từ vị trí của đội 78 = 68, đội 78 = 66
+ngày 2: mình từ vị trí của đội 78 = 79, đội 78 = 73
+ngày 3: mình từ vị trí của đội 78 = 104, đội 78 = 98
+ngày 4: mình từ vị trí của đội 78 = 119, đội 78 = 119
+ngày 5: mình từ vị trí của đội 78 = 45, đội 78 = 42
+ngày 6: mình từ vị trí của đội 78 = 101, đội 78 = 97
+ngày 7: mình từ vị trí của đội 78 = 115, đội 78 = 115
+ngày 8: mình từ vị trí của đội 78 = 77, đội 78 = 72
+ngày 9: mình từ vị trí của đội 78 = 108, đội 78 = 105
+ngày 10: mình từ vị trí của đội 78 = 55, đội 78 = 54
+chế độ easy; tổng các ngày so được: mình 871 / họ 841
+== Q02 thường
+đề Q02_1795673228.json
+ngày 1: mình từ vị trí của đội 78 = 77, đội 78 = 78
+ngày 2: mình từ vị trí của đội 78 = 84, đội 78 = 86
+ngày 3: mình từ vị trí của đội 78 = 60, đội 78 = 60
+ngày 4: mình từ vị trí của đội 78 = 89, đội 78 = 90
+ngày 5: mình từ vị trí của đội 78 = 89, đội 78 = 90
+ngày 6: mình từ vị trí của đội 78 = 93, đội 78 = 93
