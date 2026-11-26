@@ -289,8 +289,11 @@ def portfolio_loop(api, args, config, dest, folder, busy):
         idle = seen = time.monotonic()  # máy B hỏi file mỗi 0,2 s: lúc thấy file ≈ lúc máy A bắt đầu C++
         text = path.read_bytes()
         asked = time.monotonic()
+        easy = bool(args.easy_seconds) and saved_mode(dest) == "easy"
         try:
-            remote = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=5)
+            # Đề dễ: cả ngày chỉ có ~easy_seconds, máy chủ chậm không được ăn hết thời gian (Practice Q5 ngày 7 bị bỏ
+            # vì GET chậm); quá 1,5 s thì ước hạn theo config như khi mất mạng.
+            remote = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=1.5 if easy else 5)
         except Exception:
             remote = {}
         if remote.get("status") in ("finished", "ended", "completed"):
