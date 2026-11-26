@@ -1,0 +1,120 @@
+== Q03 vòng tốt nhất DAU 2 (1795625736) thường
+ngày 1: mình từ vị trí của đội 78 = 68, đội 78 = 69
+ngày 2: mình từ vị trí của đội 78 = 77, đội 78 = 80
+ngày 3: mình từ vị trí của đội 78 = 102, đội 78 = 104
+ngày 4: mình từ vị trí của đội 78 = 118, đội 78 = 120
+ngày 5: mình từ vị trí của đội 78 = 46, đội 78 = 46
+ngày 6: mình từ vị trí của đội 78 = 99, đội 78 = 102
+ngày 7: mình từ vị trí của đội 78 = 115, đội 78 = 116
+ngày 8: mình từ vị trí của đội 78 = 76, đội 78 = 78
+ngày 9: mình từ vị trí của đội 78 = 107, đội 78 = 109
+ngày 10: mình từ vị trí của đội 78 = 56, đội 78 = 56
+chế độ easy; tổng các ngày so được: mình 864 / họ 880
+== Q03 tham
+ngày 1: mình từ vị trí của đội 78 = 68, đội 78 = 69
+ngày 2: mình từ vị trí của đội 78 = 79, đội 78 = 80
+ngày 3: mình từ vị trí của đội 78 = 104, đội 78 = 104
+ngày 4: mình từ vị trí của đội 78 = 120, đội 78 = 120
+ngày 5: mình từ vị trí của đội 78 = 46, đội 78 = 46
+ngày 6: mình từ vị trí của đội 78 = 100, đội 78 = 102
+ngày 7: mình từ vị trí của đội 78 = 115, đội 78 = 116
+ngày 8: mình từ vị trí của đội 78 = 76, đội 78 = 78
+ngày 9: mình từ vị trí của đội 78 = 107, đội 78 = 109
+ngày 10: mình từ vị trí của đội 78 = 56, đội 78 = 56
+chế độ easy; tổng các ngày so được: mình 871 / họ 880
+== Q02 vòng tốt nhất DAU 2 (1795592527) thường
+ngày 1: mình từ vị trí của đội 78 = 77, đội 78 = 78
+ngày 2: mình từ vị trí của đội 78 = 85, đội 78 = 86
+ngày 3: mình từ vị trí của đội 78 = 60, đội 78 = 60
+ngày 4: mình từ vị trí của đội 78 = 90, đội 78 = 90
+ngày 5: mình từ vị trí của đội 78 = 89, đội 78 = 90
+ngày 6: mình từ vị trí của đội 78 = 92, đội 78 = 93
+ngày 7: mình từ vị trí của đội 78 = 57, đội 78 = 58
+ngày 8: mình từ vị trí của đội 78 = 83, đội 78 = 84
+ngày 9: mình từ vị trí của đội 78 = 40, đội 78 = 40
+ngày 10: mình từ vị trí của đội 78 = 89, đội 78 = 89
+chế độ easy; tổng các ngày so được: mình 762 / họ 768
+== Q02 tham
+ngày 1: mình từ vị trí của đội 78 = 77, đội 78 = 78
+ngày 2: mình từ vị trí của đội 78 = 86, đội 78 = 86
+ngày 3: mình từ vị trí của đội 78 = 60, đội 78 = 60
+ngày 4: mình từ vị trí của đội 78 = 90, đội 78 = 90
+ngày 5: mình từ vị trí của đội 78 = 89, đội 78 = 90
+ngày 6: mình từ vị trí của đội 78 = 93, đội 78 = 93
+ngày 7: mình từ vị trí của đội 78 = 57, đội 78 = 58
+ngày 8: mình từ vị trí của đội 78 = 83, đội 78 = 84
+ngày 9: mình từ vị trí của đội 78 = 40, đội 78 = 40
+ngày 10: mình từ vị trí của đội 78 = 89, đội 78 = 89
+chế độ easy; tổng các ngày so được: mình 764 / họ 768
+== Q06 vòng tốt nhất DAU 2 (1795613791) thường
+ngày 1: mình từ vị trí của đội 78 = 57, đội 78 = 58
+ngày 2: mình từ vị trí của đội 78 = 111, đội 78 = 111
+ngày 3: mình từ vị trí của đội 78 = 57, đội 78 = 57
+ngày 4: mình từ vị trí của đội 78 = 130, đội 78 = 132
+ngày 5: mình từ vị trí của đội 78 = 69, đội 78 = 69
+ngày 6: mình từ vị trí của đội 78 = 56, đội 78 = 56
+ngày 7: mình từ vị trí của đội 78 = 128, đội 78 = 128
+ngày 8: mình từ vị trí của đội 78 = 87, đội 78 = 88
+ngày 9: mình từ vị trí của đội 78 = 131, đội 78 = 131
+ngày 10: mình từ vị trí của đội 78 = 65, đội 78 = 65
+chế độ easy; tổng các ngày so được: mình 891 / họ 895
+== Q06 tham
+ngày 1: mình từ vị trí của đội 78 = 58, đội 78 = 58
+ngày 2: mình từ vị trí của đội 78 = 111, đội 78 = 111
+ngày 3: mình từ vị trí của đội 78 = 57, đội 78 = 57
+ngày 4: mình từ vị trí của đội 78 = 132, đội 78 = 132
+ngày 5: mình từ vị trí của đội 78 = 69, đội 78 = 69
+ngày 6: mình từ vị trí của đội 78 = 56, đội 78 = 56
+ngày 7: mình từ vị trí của đội 78 = 128, đội 78 = 128
+ngày 8: mình từ vị trí của đội 78 = 87, đội 78 = 88
+ngày 9: mình từ vị trí của đội 78 = 131, đội 78 = 131
+ngày 10: mình từ vị trí của đội 78 = 65, đội 78 = 65
+chế độ easy; tổng các ngày so được: mình 894 / họ 895
+== Q04 vòng tốt nhất DAU 2 (1795666536) thường
+ngày 1: mình từ vị trí của đội 78 = 61, đội 78 = 61
+ngày 2: mình từ vị trí của đội 78 = 66, đội 78 = 67
+ngày 3: mình từ vị trí của đội 78 = 89, đội 78 = 90
+ngày 4: mình từ vị trí của đội 78 = 78, đội 78 = 80
+ngày 5: mình từ vị trí của đội 78 = 61, đội 78 = 62
+ngày 6: mình từ vị trí của đội 78 = 90, đội 78 = 90
+ngày 7: mình từ vị trí của đội 78 = 74, đội 78 = 74
+ngày 8: mình từ vị trí của đội 78 = 61, đội 78 = 61
+ngày 9: mình từ vị trí của đội 78 = 87, đội 78 = 87
+ngày 10: mình từ vị trí của đội 78 = 70, đội 78 = 71
+chế độ easy; tổng các ngày so được: mình 737 / họ 743
+== Q04 tham
+ngày 1: mình từ vị trí của đội 78 = 61, đội 78 = 61
+ngày 2: mình từ vị trí của đội 78 = 66, đội 78 = 67
+ngày 3: mình từ vị trí của đội 78 = 90, đội 78 = 90
+ngày 4: mình từ vị trí của đội 78 = 79, đội 78 = 80
+ngày 5: mình từ vị trí của đội 78 = 61, đội 78 = 62
+ngày 6: mình từ vị trí của đội 78 = 90, đội 78 = 90
+ngày 7: mình từ vị trí của đội 78 = 74, đội 78 = 74
+ngày 8: mình từ vị trí của đội 78 = 61, đội 78 = 61
+ngày 9: mình từ vị trí của đội 78 = 87, đội 78 = 87
+ngày 10: mình từ vị trí của đội 78 = 70, đội 78 = 71
+chế độ easy; tổng các ngày so được: mình 739 / họ 743
+== Q05 vòng tốt nhất DAU 2 (1795638461) thường
+ngày 1: mình từ vị trí của đội 78 = 97, đội 78 = 97
+ngày 2: mình từ vị trí của đội 78 = 49, đội 78 = 49
+ngày 3: mình từ vị trí của đội 78 = 120, đội 78 = 120
+ngày 4: mình từ vị trí của đội 78 = 57, đội 78 = 57
+ngày 5: mình từ vị trí của đội 78 = 82, đội 78 = 82
+ngày 6: mình từ vị trí của đội 78 = 119, đội 78 = 119
+ngày 7: mình từ vị trí của đội 78 = 120, đội 78 = 120
+ngày 8: mình từ vị trí của đội 78 = 112, đội 78 = 112
+ngày 9: mình từ vị trí của đội 78 = 91, đội 78 = 91
+ngày 10: mình từ vị trí của đội 78 = 114, đội 78 = 115
+chế độ easy; tổng các ngày so được: mình 961 / họ 962
+== Q05 tham
+ngày 1: mình từ vị trí của đội 78 = 97, đội 78 = 97
+ngày 2: mình từ vị trí của đội 78 = 49, đội 78 = 49
+ngày 3: mình từ vị trí của đội 78 = 120, đội 78 = 120
+ngày 4: mình từ vị trí của đội 78 = 57, đội 78 = 57
+ngày 5: mình từ vị trí của đội 78 = 82, đội 78 = 82
+ngày 6: mình từ vị trí của đội 78 = 119, đội 78 = 119
+ngày 7: mình từ vị trí của đội 78 = 120, đội 78 = 120
+ngày 8: mình từ vị trí của đội 78 = 112, đội 78 = 112
+ngày 9: mình từ vị trí của đội 78 = 91, đội 78 = 91
+ngày 10: mình từ vị trí của đội 78 = 115, đội 78 = 115
+chế độ easy; tổng các ngày so được: mình 962 / họ 962
