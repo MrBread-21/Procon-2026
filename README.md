@@ -460,6 +460,22 @@ Tài liệu phần Python cũ: [docs/auto_submit.md](docs/auto_submit.md), [docs
   - Đã thử và full-match nhiễu hoặc âm: seed lộ trình CP-SAT (bỏ qua xăng, quá chậm), `--rdv`/`--refpl`,
     `--root-bonus`, `--fuel-alloc`, `--hard-far`.
   - 6 s so với 20 s/ngày trên 8 Mock: 5591 so với 5588. Giữ 6 s.
+- **Tối ưu theo ngày (26–27/11).** Đo trên trạng thái đầu ngày cố định, không qua cả trận.
+  Công cụ: `experiments/mapbench/day_polish.py` và `replay_positions.py`.
+  - **Ô cuối cố định:** giải lại chính xác bằng CP-SAT từng xe, rồi từng cặp xe, trên 74 ngày Mock.
+    Chỉ được +1 và +3 suất. Với một xe, CP-SAT chứng minh lộ trình gốc đã tối ưu.
+  - **Từ đúng vị trí đầu ngày của DAU 2** (vòng tốt nhất), bản chỉ tối đa hôm nay của mình vẫn kém họ:
+    Q03 871/880, Q02 764/768, Q04 739/743, Q06 894/895.
+  - **Ô cuối tự do:** giải lại chính xác một xe nâng Q03 lên 880 (bỏ qua xăng), khớp từng ngày với DAU 2.
+    Tính xăng thật bằng simulator thì được 878.
+  - **Chỗ hụt:** thứ tự ghé trong tour dài khoảng 26 điểm. Lời giải tốt hơn cần một chuỗi bước đổi; riêng từng
+    bước không bước nào làm điểm tăng. Ví dụ trong `experiments/mapbench/polish_cases/`.
+  - **Cả trận thì là nhiễu, nên không đưa vào bản thi:**
+    - Hậu xử lý CP-SAT mỗi ngày (`run_day_bench --polish`): 5578/5567 và 5571/5583. Trong ngày luôn được +10/+11.
+    - ILS trong solver (`hexudon_r --tourls`), 4 cặp seed: +23, +1, −4, 0.
+    - Lợi khoảng +1 suất ở 13% số ngày là có thật, nhưng chìm trong nhiễu quỹ đạo của một trận.
+  - **Cắt ngân sách để giảm thời gian phản hồi: không đáng.** 8 Mock, 7 luồng, 2 seed:
+    2 s 5546/5550, 3 s 5556/5573, 6 s 5568/5580.
 - **Diễn tập hai máy:** `experiments/rehearse_timed.py --machine-b-threads 4 --algorithm cpp` chạy máy B trong cùng
   tiến trình với máy chủ giả.
   - Practice Q4: khung gửi kịp, A chọn bài B 5/10 ngày.
