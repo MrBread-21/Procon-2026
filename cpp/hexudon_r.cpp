@@ -1322,7 +1322,9 @@ struct Search {
     // Mỗi xe: (1) leo đồi 2-opt + or-opt (khối 1-3, hai chiều) giữ số spot phục vụ được, giảm thời gian tới điểm cuối;
     // (2) chèn rẻ nhất spot chưa ghé (còn kho) nếu tăng số spot; lặp. Nhận lộ trình mới chỉ khi tổng giá trị kế hoạch tăng.
     static inline atomic<int> g_tourGain{0}, g_tourRej{0};
-    int tourLS(int h) {
+    static inline double g_tourMs = 0;  // --tourms: thời gian ILS mỗi lần gọi (chia đều các xe)
+    static inline int g_tourLen = 3;  // --tourlen: độ dài khối or-opt tối đa
+    int tourLS(int h, double ilsMs) {
         if (h >= (int)plan.size()) return 0;
         const Tables& tb = *C.tb[h];
         int S = C.S[h], NP = C.NP, acc = 0;
@@ -1348,45 +1350,69 @@ struct Search {
             double bv = val(R);
             const double startV = bv;
             vector<int16_t> T;
-            for (int round = 0; round < 8; round++) {
-                bool any = false;
-                // (1) 2-opt + or-opt tới cực tiểu cục bộ
-                for (int pass = 0; pass < 20; pass++) {
-                    bool imp = false;
-                    int n = R.size();
-                    for (int i = 0; i + 1 < n; i++)
-                        for (int j = i + 1; j < n; j++) {
-                            T = R; reverse(T.begin() + i, T.begin() + j + 1);
-                            double v = val(T); if (v > bv + 1e-9) { bv = v; R = T; imp = true; }
-                        }
-                    for (int len = 1; len <= 3; len++)
-                        for (int i = 0; i + len <= n; i++)
-                            for (int rv = 0; rv < (len > 1 ? 2 : 1); rv++)
-                                for (int j = 0; j <= n - len; j++) {
-                                    if (j == i) continue;
-                                    T = R;
-                                    vector<int16_t> blk(T.begin() + i, T.begin() + i + len);
-                                    if (rv) reverse(blk.begin(), blk.end());
-                                    T.erase(T.begin() + i, T.begin() + i + len);
-                                    T.insert(T.begin() + j, blk.begin(), blk.end());
-                                    double v = val(T); if (v > bv + 1e-9) { bv = v; R = T; imp = true; }
-                                }
-                    if (!imp) break;
-                    any = true;
-                }
-                // (2) chèn spot chưa ghé còn kho, vị trí tốt nhất
-                if ((int)R.size() >= MAXROUTE) break;
-                RouteRes rr = evalRoute(R, st.pNode[p], st.pFuel[p], S, tb, ri, reserve, nullptr);
-                double ib = bv; vector<int16_t> iR;
-                for (int sp = 0; sp < NS; sp++) {
-                    if (rr.vis.test(sp) || cntO[sp] >= spotStock[sp]) continue;
-                    for (int i = 0; i <= (int)R.size(); i++) {
-                        T = R; T.insert(T.begin() + i, (int16_t)sp);
-                        double v = val(T); if (v > ib + 1e-9) { ib = v; iR = T; }
+            auto localOpt = [&](vector<int16_t>& X, double& xv) {
+                for (int round = 0; round < 8; round++) {
+                    bool any = false;
+                    for (int pass = 0; pass < 20; pass++) {  // 2-opt + or-opt tới cực tiểu cục bộ
+                        bool imp = false;
+                        int n = X.size();
+                        for (int i = 0; i + 1 < n; i++)
+                            for (int j = i + 1; j < n; j++) {
+                                T = X; reverse(T.begin() + i, T.begin() + j + 1);
+                                double v = val(T); if (v > xv + 1e-9) { xv = v; X = T; imp = true; }
+                            }
+                        for (int len = 1; len <= g_tourLen; len++)
+                            for (int i = 0; i + len <= n; i++)
+                                for (int rv = 0; rv < (len > 1 ? 2 : 1); rv++)
+                                    for (int j = 0; j <= n - len; j++) {
+                                        if (j == i) continue;
+                                        T = X;
+                                        vector<int16_t> blk(T.begin() + i, T.begin() + i + len);
+                                        if (rv) reverse(blk.begin(), blk.end());
+                                        T.erase(T.begin() + i, T.begin() + i + len);
+                                        T.insert(T.begin() + j, blk.begin(), blk.end());
+                                        double v = val(T); if (v > xv + 1e-9) { xv = v; X = T; imp = true; }
+                                    }
+                        if (!imp) break;
+                        any = true;
                     }
+                    if ((int)X.size() >= MAXROUTE) break;  // chèn spot chưa ghé còn kho, vị trí tốt nhất
+                    RouteRes rr = evalRoute(X, st.pNode[p], st.pFuel[p], S, tb, ri, reserve, nullptr);
+                    double ib = xv; vector<int16_t> iR;
+                    for (int sp = 0; sp < NS; sp++) {
+                        if (rr.vis.test(sp) || cntO[sp] >= spotStock[sp]) continue;
+                        for (int i = 0; i <= (int)X.size(); i++) {
+                            T = X; T.insert(T.begin() + i, (int16_t)sp);
+                            double v = val(T); if (v > ib + 1e-9) { ib = v; iR = T; }
+                        }
+                    }
+                    if (iR.empty()) { if (!any) break; else continue; }
+                    X = iR; xv = ib;
                 }
-                if (iR.empty()) { if (!any) break; else continue; }
-                R = iR; bv = ib;
+            };
+            localOpt(R, bv);
+            // --tourms: ILS — nhiễu double-bridge / đảo đoạn dài rồi tối ưu cục bộ, giữ nếu tốt hơn (bước đơn lẻ không cải thiện)
+            if (ilsMs > 0 && R.size() >= 8) {
+                auto t0 = chrono::steady_clock::now();
+                while (chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() < ilsMs / NP) {
+                    vector<int16_t> X = R; int n = X.size();
+                    if (rnd(2)) {
+                        int c[3]; for (int k = 0; k < 3; k++) c[k] = 1 + rnd(n - 1);
+                        sort(c, c + 3); if (c[0] == c[1] || c[1] == c[2]) continue;
+                        vector<int16_t> Y(X.begin(), X.begin() + c[0]);
+                        Y.insert(Y.end(), X.begin() + c[1], X.begin() + c[2]);
+                        Y.insert(Y.end(), X.begin() + c[0], X.begin() + c[1]);
+                        Y.insert(Y.end(), X.begin() + c[2], X.end());
+                        X = Y;
+                    } else {
+                        int i = rnd(n), j = rnd(n); if (i > j) swap(i, j); if (j - i < 3) continue;
+                        reverse(X.begin() + i, X.begin() + j + 1);
+                        int k = rnd(n); if (k != i) { int16_t v = X[k]; X.erase(X.begin() + k); X.insert(X.begin() + rnd(X.size() + 1), v); }
+                    }
+                    double xv = val(X);
+                    localOpt(X, xv);
+                    if (xv > bv + 1e-9) { bv = xv; R = X; }
+                }
             }
             if (bv <= startV + 1e-9) continue;
             auto saved = plan[h].R[p];
@@ -2026,8 +2052,9 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                     }
                 }
                 double pol = (it + 1 == outer && opt.polishMs > 0) ? min(opt.polishMs, 0.3 * dayMs / outer) : 0.0;
-                S->anneal(dayMs / outer / RR - pol);
-                if (g_tourLS) { int a = S->tourLS(0); if (a) g_tourAcc += a; }
+                double tms = g_tourLS ? min(Search::g_tourMs, 0.3 * dayMs / outer / RR) : 0.0;
+                S->anneal(dayMs / outer / RR - pol - tms);
+                if (g_tourLS) { int a = S->tourLS(0, tms); if (a) g_tourAcc += a; }
                 if (pol > 0) S->polish(0, pol);
                 ss[k] = S;
             });
@@ -2777,6 +2804,8 @@ int main(int argc, char** argv) {
     g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
     g_rounds = stoi(arg(argc, argv, "--rounds", "1"));
     g_tourLS = stoi(arg(argc, argv, "--tourls", "0"));
+    Search::g_tourLen = stoi(arg(argc, argv, "--tourlen", "3"));
+    Search::g_tourMs = stod(arg(argc, argv, "--tourms", "0"));
     opt.rootBonus = stod(arg(argc, argv, "--root-bonus", "0"));  // chọn gốc: thêm a * suất ngày hôm nay vào khóa beam nhìn trước
     opt.w.segdp = stoi(arg(argc, argv, "--segdp", "0"));
     opt.w.rdv = stoi(arg(argc, argv, "--rdv", "0"));
