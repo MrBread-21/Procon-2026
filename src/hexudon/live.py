@@ -522,7 +522,9 @@ class MatchRunner:
                          'stage': 'quick' if staged else 'final'}
                 self.journal['submitted'][key] = entry
                 write_json(self.folder/f'day_{day+1:02d}_output.txt', actions)
-                print(f'Ngày {day+1}: tạo output bằng {self.algorithm}, ngân sách {budget:.2f}s.',flush=True)
+                source = (metrics or {}).get('source')  # hai máy: bài được chọn là của máy A hay máy B
+                print(f'Ngày {day+1}: tạo output bằng {self.algorithm}, ngân sách {budget:.2f}s'
+                      f'{f", bài máy {source}" if source else ""}.',flush=True)
                 if self.dry_run:
                     # Bản chạy thử không được đánh dấu như một lần nộp thật khi chạy lại.
                     del self.journal['submitted'][key]
