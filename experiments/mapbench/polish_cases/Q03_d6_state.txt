@@ -1,0 +1,11 @@
+day 5
+kinds 0 0 0 0 1
+agent 174 84
+agent 184 160
+agent 116 154
+agent 347 139
+agent 151 0
+brands 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19
+traffic 0
+stay1 0
+stay2 0

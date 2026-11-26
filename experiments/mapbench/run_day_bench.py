@@ -26,6 +26,7 @@ from hexudon.simulator import simulate_day  # noqa: E402
 
 BENCH = ROOT / "experiments/mapbench"
 FULL_PAIR = False
+POLISH = 0.0  # --polish S: sau bài C++ mỗi ngày, giải lại chính xác từng xe (CP-SAT, ô cuối tự do, xăng thật), S giây/xe
 PEER_RUNS = 1  # --peer-runs: số seed máy B mỗi ngày (chạy lần lượt, mỗi seed đủ --peer-threads)  # --pair-full: máy B mạnh, dùng nguyên --pair-seconds cho mọi cặp
 
 
@@ -62,7 +63,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
     board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                  jammedThreshold=cfg["jammedThreshold"] * players))
     state = State.initial(board, kinds)
-    daily, times, failures, sources, late = [], [], [], [], []
+    daily, times, failures, sources, late, polished = [], [], [], [], [], []
     if peer_seed:
         peer_folder = folder / "peer"
         peer_problem = write_problem(cfg, peer_folder)
@@ -84,6 +85,13 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
                      budget, peer_threads or threads, peer_flags, runs=PEER_RUNS, parallel=False)
             actions, source, _ = session.best()
             sources.append(source)
+        if POLISH and actions is not None:
+            import day_polish
+            day_polish.FREE_END, day_polish.LOOSE, day_polish.SIM_LOOSE = True, True, False
+            base, best = day_polish.polish_day(board, state, actions, steps, 1, POLISH)
+            if base is not None and best > base:
+                actions = day_polish.polish_day.actions
+                polished.append((day + 1, best[1] - base[1]))
         if actions is None:
             failures.append((day + 1, session.process.returncode))
             actions = [[-steps] for _ in kinds]
@@ -94,6 +102,8 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
            "late": late, "frames": made, "mode": mode}
     if peer_seed:
         row["sources"] = "".join(sources)
+    if POLISH:
+        row["polished"] = polished
     return row
 
 
@@ -112,11 +122,14 @@ def main():
     parser.add_argument("--pair-full", action="store_true",
                         help="Dùng nguyên --pair-seconds (giả lập máy B 16 luồng ~ 8 luồng × 2 thời gian)")
     parser.add_argument("--peer-seed", type=int, default=0, help="> 0: portfolio hai máy, seed của máy B")
+    parser.add_argument("--polish", type=float, default=0.0,
+                        help="> 0: hậu xử lý mỗi ngày bằng day_polish (1 xe, ô cuối tự do, xăng thật), giây CP-SAT mỗi xe")
     parser.add_argument("--peer-runs", type=int, default=1, help="Số seed máy B mỗi ngày, gửi bài tốt nhất")
     parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
     parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1")
     args = parser.parse_args()
-    global FULL_PAIR, PEER_RUNS
+    global FULL_PAIR, PEER_RUNS, POLISH
+    POLISH = args.polish
     FULL_PAIR = args.pair_full
     PEER_RUNS = args.peer_runs
     known = {}

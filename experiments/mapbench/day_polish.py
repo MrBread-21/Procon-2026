@@ -236,6 +236,7 @@ def polish_day(board, state, actions, steps, group, seconds):
             continue
         best_actions, best = trial, score
         cells = [walk(board, state, a, ag.pos)[0] for a, ag in zip(best_actions, state.agents)]
+    polish_day.actions = best_actions  # bài tốt nhất (run_day_bench --polish dùng)
     return base, best
 
 
