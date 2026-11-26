@@ -590,8 +590,10 @@ class MatchRunner:
         if getattr(self, 'cpp_mode', None) is None:
             # Chạy lại giữa trận (không qua cửa sổ chọn xe): lấy chế độ solver đã lưu, không thì đề dễ bị chạy đủ giờ.
             self.cpp_mode = saved_mode(self.folder/'cpp')
-        if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
+        if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy' and mode != 'practice':
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
+            # Practice không tính thời gian phản hồi (bảng xếp hạng ghi 0 s mọi đội) nên chạy đủ ngân sách:
+            # 5 map Practice, 4 luồng, 6 s vs 20-23 s: Q q2-q5 +18 (seed 1) và +48 (seed 3), D q1/q4 +1..+3.
             cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
         peer_wait = self.peer_check(day, deadline)
         threads = self.cpp.get('threads', 8)
