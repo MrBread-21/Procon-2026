@@ -1,0 +1,8 @@
+real_old_M_Q01           [0, 1, 0, 0] D_ref 200 | [20, 200, 741] max 5.51s/ngày lỗi [] khung [] D/ngày [20, 20, 20, 20, 20, 20, 20, 20, 20, 20] bài chọn AAAAAAAAAA
+real_old_M_Q02           [1, 0, 0, 0] D_ref 200 | [20, 200, 761] max 5.5s/ngày lỗi [] khung [] D/ngày [20, 20, 20, 20, 20, 20, 20, 20, 20, 20] bài chọn ABAAAAAAAA
+real_old_M_Q03           [0, 0, 0, 1, 0] D_ref 200 | [20, 200, 868] max 5.52s/ngày lỗi [] khung [] D/ngày [20, 20, 20, 20, 20, 20, 20, 20, 20, 20] bài chọn ABAAABBBBA
+real_old_M_Q04           [0, 0, 0, 1] D_ref 200 | [20, 200, 736] max 5.49s/ngày lỗi [] khung [] D/ngày [20, 20, 20, 20, 20, 20, 20, 20, 20, 20] bài chọn ABBABAAAAA
+real_old_M_Q05           [1, 0, 0, 0, 0] D_ref 150 | [15, 150, 955] max 5.5s/ngày lỗi [] khung [] D/ngày [15, 15, 15, 15, 15, 15, 15, 15, 15, 15] bài chọn AAAAAAAAAA
+real_old_M_Q06           [0, 0, 1, 0, 0, 0] D_ref 150 | [15, 150, 877] max 5.51s/ngày lỗi [] khung [] D/ngày [15, 15, 15, 15, 15, 15, 15, 15, 15, 15] bài chọn ABBAAAAAAA
+real_old_M_Q11           [1, 0, 0, 0] D_ref 112 | [16, 112, 327] max 5.68s/ngày lỗi [] khung [] D/ngày [16, 16, 16, 16, 16, 16, 16] bài chọn AAAAAAA
+real_old_M_Q18           [0, 0, 1, 0] D_ref 112 | [16, 112, 313] max 5.56s/ngày lỗi [] khung [] D/ngày [16, 16, 16, 16, 16, 16, 16] bài chọn AAAAAAA

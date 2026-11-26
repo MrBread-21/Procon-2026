@@ -1,0 +1,33 @@
+[
+ {
+  "score": [
+   16,
+   112,
+   328
+  ],
+  "daily": [
+   16,
+   16,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "max_secs": 2.49,
+  "failures": [],
+  "late": [],
+  "frames": [],
+  "mode": "easy",
+  "sources": "BBBAAAA",
+  "map": "real_old_M_Q11",
+  "kinds": [
+   1,
+   0,
+   0,
+   0
+  ],
+  "secs": 70.6,
+  "d_ref": 112
+ }
+]

@@ -1,0 +1,31 @@
+[
+ {
+  "score": [
+   10,
+   70,
+   180
+  ],
+  "daily": [
+   10,
+   10,
+   10,
+   10,
+   10,
+   10,
+   10
+  ],
+  "max_secs": 1.15,
+  "failures": [],
+  "frames": [],
+  "sources": "AAAAAAA",
+  "map": "gen_small_0",
+  "kinds": [
+   0,
+   0,
+   0,
+   1
+  ],
+  "secs": 14.6,
+  "d_ref": 70
+ }
+]

@@ -1,0 +1,62 @@
+[
+ {
+  "score": [
+   16,
+   112,
+   326
+  ],
+  "daily": [
+   16,
+   16,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "max_secs": 5.49,
+  "failures": [],
+  "late": [],
+  "frames": [],
+  "mode": "easy",
+  "map": "real_old_M_Q11",
+  "kinds": [
+   1,
+   0,
+   0,
+   0
+  ],
+  "secs": 40.2,
+  "d_ref": 112
+ },
+ {
+  "score": [
+   16,
+   112,
+   314
+  ],
+  "daily": [
+   16,
+   16,
+   16,
+   16,
+   16,
+   16,
+   16
+  ],
+  "max_secs": 5.48,
+  "failures": [],
+  "late": [],
+  "frames": [],
+  "mode": "easy",
+  "map": "real_old_M_Q18",
+  "kinds": [
+   0,
+   0,
+   1,
+   0
+  ],
+  "secs": 40.1,
+  "d_ref": 112
+ }
+]
