@@ -262,6 +262,9 @@ Test-NetConnection hexudon.hairbui76.id.vn -Port 443  # máy B ra được Inter
 Trên máy A, cũng chạy dòng cuối và lệnh kiểm tra trước trận (chỉ gửi GET):
 `python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed`.
 
+**Token hết hạn sau khoảng một ngày** (lỗi `API HTTP 401: Unauthorized`). Sáng ngày thi, lấy token mới trên
+website và dán vào `.env` của **cả hai máy**. Chạy `--preflight` trên từng máy để xem token còn hạn bao lâu.
+
 | Triệu chứng | Nguyên nhân thường gặp | Sửa |
 |---|---|---|
 | `ping` hết giờ | mạng máy A là Public / tường lửa | chạy lại hai dòng đầu ở mục 2 |
