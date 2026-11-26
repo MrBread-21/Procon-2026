@@ -1316,6 +1316,88 @@ struct Search {
         R = best;
         return true;
     }
+    // ---------- --tourls: tìm kiếm cục bộ thứ tự tour từng xe (ngày h). Đội bạn (day_polish.py): giải đúng 1 xe, đầu cuối
+    // tự do, trên bài greedy của mình được Q03 871 -> 880 = DAU 2; khác biệt là sắp lại tour dài ~26 spot (2-opt, or-opt)
+    // để dư vài bước rồi chèn thêm 1-2 spot. SA đổi thứ tự khó vì bước tiết kiệm thời gian không tăng giá trị ngay.
+    // Mỗi xe: (1) leo đồi 2-opt + or-opt (khối 1-3, hai chiều) giữ số spot phục vụ được, giảm thời gian tới điểm cuối;
+    // (2) chèn rẻ nhất spot chưa ghé (còn kho) nếu tăng số spot; lặp. Nhận lộ trình mới chỉ khi tổng giá trị kế hoạch tăng.
+    static inline atomic<int> g_tourGain{0}, g_tourRej{0};
+    int tourLS(int h) {
+        if (h >= (int)plan.size()) return 0;
+        const Tables& tb = *C.tb[h];
+        int S = C.S[h], NP = C.NP, acc = 0;
+        double cur = evalAll();
+        for (int p = 0; p < NP; p++) {
+            const DayStart& st = h ? cache[h - 1].end : s0;
+            RefInfo ri; computeRef(plan[h], st, tb, S, ri);
+            int cntO[MAXS] = {0}; Mask oS, allB;
+            for (int s2 = 0; s2 < NS; s2++) allB |= spotBrandBit[s2];
+            for (int q = 0; q < NP; q++) if (q != p) {
+                Mask v = evalRoute(plan[h].R[q], st.pNode[q], st.pFuel[q], S, tb, ri, reserveOf(h, st, q), nullptr).vis;
+                oS |= v; v.each([&](int z) { cntO[z]++; });
+            }
+            Mask needB = allB & ~brandsOf(oS);
+            int reserve = reserveOf(h, st, p);
+            auto val = [&](const vector<int16_t>& T) {
+                RouteRes rr = evalRoute(T, st.pNode[p], st.pFuel[p], S, tb, ri, reserve, nullptr);
+                int g = 0; rr.vis.each([&](int z) { if (cntO[z] < spotStock[z]) g++; });
+                return 1000.0 * (brandsOf(rr.vis) & needB).count() + g - 0.02 * rr.dead - 1e-3 * rr.endT + 1e-6 * rr.endF;
+            };
+            vector<int16_t> R = plan[h].R[p];
+            if (R.size() < 2 || R.size() > MAXROUTE) continue;
+            double bv = val(R);
+            const double startV = bv;
+            vector<int16_t> T;
+            for (int round = 0; round < 8; round++) {
+                bool any = false;
+                // (1) 2-opt + or-opt tới cực tiểu cục bộ
+                for (int pass = 0; pass < 20; pass++) {
+                    bool imp = false;
+                    int n = R.size();
+                    for (int i = 0; i + 1 < n; i++)
+                        for (int j = i + 1; j < n; j++) {
+                            T = R; reverse(T.begin() + i, T.begin() + j + 1);
+                            double v = val(T); if (v > bv + 1e-9) { bv = v; R = T; imp = true; }
+                        }
+                    for (int len = 1; len <= 3; len++)
+                        for (int i = 0; i + len <= n; i++)
+                            for (int rv = 0; rv < (len > 1 ? 2 : 1); rv++)
+                                for (int j = 0; j <= n - len; j++) {
+                                    if (j == i) continue;
+                                    T = R;
+                                    vector<int16_t> blk(T.begin() + i, T.begin() + i + len);
+                                    if (rv) reverse(blk.begin(), blk.end());
+                                    T.erase(T.begin() + i, T.begin() + i + len);
+                                    T.insert(T.begin() + j, blk.begin(), blk.end());
+                                    double v = val(T); if (v > bv + 1e-9) { bv = v; R = T; imp = true; }
+                                }
+                    if (!imp) break;
+                    any = true;
+                }
+                // (2) chèn spot chưa ghé còn kho, vị trí tốt nhất
+                if ((int)R.size() >= MAXROUTE) break;
+                RouteRes rr = evalRoute(R, st.pNode[p], st.pFuel[p], S, tb, ri, reserve, nullptr);
+                double ib = bv; vector<int16_t> iR;
+                for (int sp = 0; sp < NS; sp++) {
+                    if (rr.vis.test(sp) || cntO[sp] >= spotStock[sp]) continue;
+                    for (int i = 0; i <= (int)R.size(); i++) {
+                        T = R; T.insert(T.begin() + i, (int16_t)sp);
+                        double v = val(T); if (v > ib + 1e-9) { ib = v; iR = T; }
+                    }
+                }
+                if (iR.empty()) { if (!any) break; else continue; }
+                R = iR; bv = ib;
+            }
+            if (bv <= startV + 1e-9) continue;
+            auto saved = plan[h].R[p];
+            plan[h].R[p] = R;
+            double v = evalAll();
+            if (v > cur + 1e-9) { cur = v; acc++; if (bv > startV + 0.5) g_tourGain++; }
+            else { plan[h].R[p] = saved; evalAll(); if (bv > startV + 0.5) g_tourRej++; }
+        }
+        total = evalAll();
+        return acc;
+    }
     bool mutate(int h) {
         if (C.w.rdv > 0 && (int)(rng() % 10000) < C.w.rdv) return rdvMove(h);
         if (C.w.refpl > 0 && (int)(rng() % 10000) < C.w.refpl) return refuelPlace(h);
@@ -1836,6 +1918,8 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
 }
 
 static int g_rounds = 1;  // --rounds
+static int g_tourLS = 0;  // --tourls
+static atomic<int> g_tourAcc{0};
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
@@ -1943,6 +2027,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                 }
                 double pol = (it + 1 == outer && opt.polishMs > 0) ? min(opt.polishMs, 0.3 * dayMs / outer) : 0.0;
                 S->anneal(dayMs / outer / RR - pol);
+                if (g_tourLS) { int a = S->tourLS(0); if (a) g_tourAcc += a; }
                 if (pol > 0) S->polish(0, pol);
                 ss[k] = S;
             });
@@ -2691,6 +2776,7 @@ int main(int argc, char** argv) {
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
     g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
     g_rounds = stoi(arg(argc, argv, "--rounds", "1"));
+    g_tourLS = stoi(arg(argc, argv, "--tourls", "0"));
     opt.rootBonus = stod(arg(argc, argv, "--root-bonus", "0"));  // chọn gốc: thêm a * suất ngày hôm nay vào khóa beam nhìn trước
     opt.w.segdp = stoi(arg(argc, argv, "--segdp", "0"));
     opt.w.rdv = stoi(arg(argc, argv, "--rdv", "0"));
@@ -2829,6 +2915,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "day %d: brands %d servings %d, total %.0f ms\n", d + 1, so.brandMask.count(), so.servings,
                 chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count());
         printf("ok %d %d\n", so.brandMask.count(), so.servings);
+        fprintf(stderr, "tourls %d gain %d rej %d; ", (int)g_tourAcc, (int)Search::g_tourGain, (int)Search::g_tourRej);
         fprintf(stderr, "recomb %d; reopt stats: give %lld fullrecv %lld before %lld after %lld better %lld allbrands %lld\n", (int)g_recomb, (long long)g_rd[0], (long long)g_rd[1], (long long)g_rd[2], (long long)g_rd[3], (long long)g_rd[4], (long long)g_rd[5]);
         return 0;
     }
