@@ -184,27 +184,97 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 ## Ngày thi
 
 **Phân vai:**
-- **Máy A** (4 nhân/8 luồng): lập kế hoạch và nộp bài mỗi ngày.
-- **Máy B** (10 nhân/16 luồng): tính khung cặp ngày ngắn và giải song song mỗi ngày.
+- **Máy A** (4 nhân/8 luồng): lập kế hoạch và **nộp bài** mỗi ngày. Đây là máy duy nhất nộp bài.
+- **Máy B** (10 nhân/16 luồng):
+  - tính khung cặp ngày ngắn;
+  - giải song song mỗi ngày (3 seed × 5 luồng) và ghi bài vào thư mục chia sẻ của máy A.
 
-**Mạng.** Cả hai máy đều cần Internet. Máy B gọi máy chủ để đọc trạng thái, chỉ GET, nên máy B cũng cần
-`.env`. Hai máy còn phải thấy nhau trong mạng LAN để máy B ghi được vào thư mục chia sẻ của máy A.
-- Cắm mỗi máy vào một cổng của router hoặc **switch** (switch 5 cổng loại có nguồn).
-- **Không dùng bộ chia RJ45 "2 ra 1" thụ động**: bộ này không phải switch, nên máy thứ hai thường không
-  lên mạng.
-- Mạng phòng thi có thể chặn các máy nhìn thấy nhau. Trước giờ thi, thử trên máy B: `ping MAY-A` rồi mở
-  `\\MAY-A\live`.
-- Nếu không được, máy A vẫn chạy bình thường một mình.
+  Máy B **không nộp**, chỉ gửi GET.
+- **Máy B là phần thêm, không bắt buộc.** Nếu không thấy máy B, máy A tự chuyển về chạy một máy (xem mục 5).
 
-**Chia sẻ thư mục trên máy A.** Chạy PowerShell quyền admin, trước giờ thi, và chỉ cấp quyền cho tài
-khoản Windows của máy B:
+### 1. Cắm dây
 
-```powershell
-New-Item -ItemType Directory -Force F:\Research\Procon2026\BTL_TTUD\results\live
-New-SmbShare -Name live -Path F:\Research\Procon2026\BTL_TTUD\results\live -ChangeAccess "TEN-MAY-B\ten-tai-khoan"
+Hai máy cần có cùng lúc hai thứ:
+- **Internet**: cả hai đều gọi máy chủ BTC, nên máy B cũng cần `.env`.
+- **Thấy nhau trong mạng nội bộ**: máy B ghi file vào thư mục chia sẻ của máy A.
+
+```
+            ổ mạng phòng thi / router
+                     │
+              ┌──────┴──────┐
+              │   SWITCH    │   switch 5 cổng loại có nguồn
+              └──┬───────┬──┘
+                 │       │
+              máy A    máy B
 ```
 
-Trên máy B, thử ghi bằng `New-Item \\MAY-A\live\thu.txt` rồi xoá file đó.
+- **Cách 1 (nên dùng): cắm cả hai máy vào một switch.**
+  - Cắm switch lên ổ mạng của phòng. Ở nhà thì cắm cả hai vào router, hoặc cho cả hai vào cùng một Wi‑Fi.
+  - Switch chuyển gói tin thẳng giữa hai cổng. Vì vậy A và B thấy nhau kể cả khi mạng phòng chặn các máy
+    nhìn thấy nhau.
+- **Không dùng bộ chia RJ45 "2 ra 1" thụ động.** Bộ này không phải switch, nên máy thứ hai thường không lên mạng.
+- **Rủi ro ở phòng thi: mỗi ổ chỉ được cấp một IP.** Khi đó `ipconfig` trên máy thứ hai ra `169.254.x.x`, và máy
+  đó không có Internet. Xử lý theo cách 2.
+- **Cách 2: dây LAN nối hai máy, Internet đi đường khác.**
+  - Nối dây thẳng A–B, hoặc qua một switch không nối lên đâu.
+  - Internet đi qua Wi‑Fi phòng thi hoặc điện thoại phát.
+  - Dây LAN thường là được, không cần dây chéo. Laptop không có cổng LAN thì dùng bộ chuyển USB–LAN.
+  - Đặt IP tĩnh cho **cổng dây**: Settings → Network → Ethernet → IP assignment → Manual.
+  - **Để trống gateway**, để Internet vẫn đi qua Wi‑Fi.
+  - Máy A: IP `192.168.50.1`, mask `255.255.255.0`.
+  - Máy B: IP `192.168.50.2`, mask `255.255.255.0`.
+- **Cách 3: chỉ chạy máy A.** Không cần làm gì thêm: máy A chạy một mình được. So với hai máy, mất khoảng 4–8 Q
+  mỗi map.
+
+Mang theo: switch, 3 dây LAN, bộ USB–LAN nếu laptop thiếu cổng, và điện thoại phát Internet dự phòng.
+
+### 2. Thiết lập máy A (một lần, PowerShell quyền admin)
+
+```powershell
+# Windows chỉ cho chia sẻ file khi mạng đang dùng là Private
+Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
+# mở tường lửa cho chia sẻ file và ping (tên nhóm theo mã, đúng cả với Windows tiếng Việt)
+Enable-NetFirewallRule -Group "@FirewallAPI.dll,-28502"
+# chia sẻ thư mục chạy, chỉ cấp quyền cho tài khoản của máy B
+New-Item -ItemType Directory -Force F:\Research\Procon2026\BTL_TTUD\results\live
+New-SmbShare -Name live -Path F:\Research\Procon2026\BTL_TTUD\results\live -ChangeAccess "TEN-MAY-B\ten-tai-khoan"
+ipconfig   # ghi lại IPv4 của máy A (cổng đang nối với máy B)
+```
+
+- **Máy B đăng nhập bằng tài khoản Microsoft** và `-ChangeAccess` không nhận tên đó:
+  1. Trên máy A, tạo một tài khoản local có mật khẩu, ví dụ `teamb`.
+  2. Cấp quyền share cho `MAY-A\teamb`.
+  3. Từ máy B, đăng nhập share bằng tài khoản đó: `net use \\<IP máy A>\live /user:<tên máy A>\teamb`.
+- **Cắm sang mạng khác** (đổi phòng, đổi switch): mạng mới có thể là Public. Chạy lại dòng `Set-NetConnectionProfile`.
+
+### 3. Test mạng trước giờ thi (trên máy B)
+
+Dùng **IP** thay cho tên máy, vì ở phòng thi thường không tra được tên `MAY-A`.
+
+```powershell
+ipconfig                                              # máy B có IP thật, cùng dải với máy A (không phải 169.254...)
+ping <IP máy A>                                       # phải có Reply
+Test-NetConnection <IP máy A> -Port 445               # TcpTestSucceeded : True (cổng chia sẻ file)
+New-Item "\\<IP máy A>\live\thu.txt"; Remove-Item "\\<IP máy A>\live\thu.txt"   # ghi và xoá được
+Test-NetConnection hexudon.hairbui76.id.vn -Port 443  # máy B ra được Internet tới máy chủ BTC
+```
+
+Trên máy A, cũng chạy dòng cuối và lệnh kiểm tra trước trận (chỉ gửi GET):
+`python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed`.
+
+| Triệu chứng | Nguyên nhân thường gặp | Sửa |
+|---|---|---|
+| `ping` hết giờ | mạng máy A là Public / tường lửa | chạy lại hai dòng đầu ở mục 2 |
+| `ipconfig` ra `169.254.x.x` | phòng chỉ cấp một IP, hoặc dây/switch chưa nối lên | dùng cách 2 (IP tĩnh + Internet qua Wi‑Fi) |
+| ping được nhưng cổng 445 hỏng | chưa mở nhóm tường lửa chia sẻ file | chạy `Enable-NetFirewallRule` ở mục 2 |
+| `New-Item` báo Access denied | sai tài khoản được cấp quyền share | `net use ... /user:...` hoặc cấp lại `-ChangeAccess` |
+| máy B không ra Internet | dùng cách 2 mà điền gateway cho cổng dây | xoá gateway của cổng dây |
+
+Để thử trọn vẹn hai máy trước ngày thi, chạy Practice với máy B thật (xem mục Practice bên dưới):
+1. Q2 là đề dễ, để thử giờ giấc 6 s.
+2. Q4 là đề khó, để thử khung cặp ngày.
+
+### 4. Chạy khi thi
 
 **Máy A** (chỉ một client cho mỗi đội/trận):
 
@@ -212,33 +282,56 @@ Trên máy B, thử ghi bằng `New-Item \\MAY-A\live\thu.txt` rồi xoá file �
 python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
 
-- `--peer-dir` không kèm giá trị nghĩa là đọc bài của máy B trong thư mục `cpp` của trận. Không có máy B
-  thì bỏ cờ này.
-- Thư mục làm việc: `results\live\<id trận>_<id đội>\cpp\`.
-- Bị ngắt giữa chừng thì chạy lại đúng lệnh trên: client tiếp tục từ checkpoint.
-
-**Máy B** (chỉ đọc, không nộp), chạy ngay khi có ID trận:
+**Máy B** chạy ngay khi có ID trận, trước hay sau máy A đều được:
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\MAY-A\live\<id trận>_<id đội>\cpp" --portfolio
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\<IP máy A>\live\<id trận>_<id đội>\cpp" --portfolio
 ```
 
-Máy B làm hai việc song song:
+- Thư mục làm việc của máy A là `results\live\<id trận>_<id đội>\cpp\`. Máy B ghi đúng vào thư mục đó.
+- Bị ngắt giữa chừng thì chạy lại đúng lệnh cũ. Máy A tiếp tục từ checkpoint, máy B bỏ các ngày đã qua.
+- **Chắc chắn không có máy B:** thay `--peer-dir` bằng `--single-machine`.
+
+Máy B làm ba việc song song:
 - **Khung cặp ngày ngắn**: tính trong luồng nền tới sát hạn chót, chừa 12 s.
-- **Portfolio**: mỗi ngày đọc `state_XX.txt` của A, chạy `day` với seed 2, rồi ghi `day_XX_seedB.txt`
-  (ghi file `.tmp` rồi mới đổi tên).
-  - Đề khó: chạy tới còn 4 s trước hạn ngày.
-  - Đề dễ: B đọc `cache.bin.mode` của A và dừng ở khoảng 4,8 s (`--easy-seconds`, mặc định 6, phải bằng
-    `--cpp-easy-seconds` của client). A chờ bài B tới hết 6 s của mình rồi chọn bài tốt hơn.
-  - Mỗi ngày B chạy nhiều seed song song (`--portfolio-runs`, mặc định số luồng // 5: 16 luồng là 3 seed × 5
-    luồng), rồi gửi bài tốt nhất. Lúc đang tính khung cặp ngày thì chỉ chạy 1 seed.
-  - Đo 8 Mock, 6 s, A seed 1/3: một máy 5567/5583, A + 1 seed B 5583/5589, A + 3 seed B 5601/5601 (+26 Q/lượt,
-    D bằng). Chọn theo look tốt hơn chọn theo suất hôm nay (5589/5578).
+- **Portfolio**: mỗi ngày đọc `state_XX.txt` của A, chạy `day` với 3 seed song song (`--portfolio-runs`, mặc định
+  bằng số luồng chia 5). Bài tốt nhất được ghi vào `day_XX_seedB.txt`: ghi file `.tmp` trước rồi mới đổi tên.
+  - Lúc đang tính khung cặp ngày, máy B chỉ chạy 1 seed.
+  - Đề khó: chạy tới khi còn 4 s trước hạn ngày.
+  - Đề dễ: B đọc `cache.bin.mode` của A và dừng ở khoảng 4,8 s. Ngưỡng này lấy từ `--easy-seconds` (mặc định 6),
+    phải bằng `--cpp-easy-seconds` của client. A chờ bài B tới hết 6 s của mình rồi chọn bài tốt hơn.
+- **Nhịp tim**: mỗi giây ghi file `machine_b.alive` vào thư mục của A.
+  - Không ghi được (mất dây, mất quyền) thì in `!!! KHÔNG ghi được nhịp tim ...` mỗi 15 s và tự thử lại.
+  - Lúc khởi động, nếu chưa ghi được vào `--dest`, máy B in `!!! Chưa ghi được vào ...` mỗi 10 s và chờ.
+
+### 5. Tự động lùi về một máy
+
+Máy A chạy với `--peer-dir` theo dõi file `machine_b.alive`. Nếu nội dung file không đổi trong 6 s, máy A coi máy B
+đã mất.
+
+| Tình huống | Máy A làm gì | Dòng log của máy A |
+|---|---|---|
+| Chọn xe xong mà chưa thấy máy B | tự tính khung cặp ngày ngắn bằng một nửa số luồng, đúng như `--single-machine` | `KHÔNG thấy nhịp tim máy B lúc chọn xe xong -> máy A tự tính khung` |
+| Máy B mất giữa trận | từ ngày kế tiếp, thôi chờ bài B và tự tính các khung cặp ngày còn lại; khung máy B đã gửi thì giữ | `KHÔNG thấy nhịp tim máy B -> máy A chạy như một máy` |
+| Máy B chạy lại | lại chờ và nhận bài B; khung đang tính trên A vẫn chạy tiếp | `máy B đang chạy` |
+
+Bài của B bị bỏ, và A nộp bài của mình, nếu bài đó:
+- lập từ trạng thái khác (mã băm không khớp);
+- sai số dòng;
+- không hợp lệ theo simulator;
+- hoặc tới muộn.
+
+Cả ba tình huống trong bảng đã được tập dượt trên Practice Q4. Lệnh tương ứng:
+- máy B không chạy: `experiments/rehearse_timed.py --peer-no-b`;
+- hai máy bình thường: `--machine-b-threads`;
+- máy B chết giữa trận: `HEXUDON_B_DIE_AT=90`.
+
+Kết quả nằm ở mục Kết quả.
 
 **Quy tắc an toàn:**
 - không reset trận chính thức;
-- không chạy hai client nộp bài cho cùng một đội/trận;
+- không chạy hai client nộp bài cho cùng một đội/trận (máy B không bao giờ nộp);
 - không đọc hoặc in token.
 
 ## Practice
@@ -250,12 +343,22 @@ python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp
 ```
 `--single-machine` ở Practice: trước ngày 1, client tính khung cho mọi cặp ngày ngắn bằng toàn bộ luồng, tối đa 240 s mỗi cặp. Đây là việc máy B làm khi thi.
 
-Thử Practice với portfolio hai máy (máy B chạy trên cùng máy hoặc máy khác, chia luồng):
+Thử Practice với portfolio hai máy qua LAN. Đây là bài diễn tập trước ngày thi: Q2 là đề dễ, Q4 là đề khó.
 
 ```powershell
-python -X utf8 play_match.py Q4 --match 28 --algorithm cpp --mode practice --cpp-threads 4 --single-machine --peer-dir --run-dir results\live\p2m_Q4
-$env:PYTHONPATH = "src"; python -X utf8 -m hexudon.machine_b <game_id> --dest results\live\p2m_Q4\cpp --portfolio --threads 4 --practice
+# máy A
+python -X utf8 play_match.py Q2 --match 28 --algorithm cpp --mode practice --cpp-threads 7 --single-machine --peer-dir --run-dir results\live\lan_Q2
+# máy B, chạy ngay khi máy A in game_id
+$env:PYTHONPATH = "src"; python -X utf8 -m hexudon.machine_b <game_id> --dest "\\<IP máy A>\live\lan_Q2\cpp" --portfolio --practice
 ```
+
+Lượt thử thành công khi:
+- `results\live\lan_Q2\cpp\` có file `day_XX_seedB.txt` cho từng ngày;
+- log của máy A có ngày chọn nguồn B.
+
+Chạy B trên cùng máy với A:
+- thêm `--threads 4` cho B và `--cpp-threads 4` cho A;
+- dùng `--dest results\live\lan_Q2\cpp`.
 
 Practice báo hạn ngày bằng 0, nên máy B cần `--practice` để lập bài theo `daySeconds`. Lượt 25/11, Q4: 320/405.
 

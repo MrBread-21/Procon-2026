@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 
-from .cpp_bridge import (DEFAULT_FLAGS, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
+from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
                          saved_mode, short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
 
@@ -59,12 +59,66 @@ def log(message):
     print(message, flush=True)
 
 
+STOP = threading.Event()  # máy B dừng hẳn (tập dượt: giả lập máy B chết giữa trận, HEXUDON_B_DIE_AT giây)
+
+
+def heartbeat(dest, every=1.0):
+    """Ghi dest/machine_b.alive mỗi giây (bộ đếm tăng). Máy A không thấy file đổi ~6 s thì tự chạy như một máy.
+
+    Không ghi được (mất mạng LAN, thư mục chia sẻ hỏng) quá 3 s liền thì báo to mỗi 15 s và thử lại. Lỗi thoáng
+    qua (Windows từ chối đổi tên khi máy A đang đọc file) thì thử lại ngay vài lần, không báo.
+    """
+    count, warned, failing = 0, 0.0, None
+    while not STOP.is_set():
+        count += 1
+        try:
+            tmp = dest / (PEER_BEAT + ".tmp")
+            tmp.write_text(f"{count} {time.time():.1f}\n", encoding="utf-8")
+            for attempt in range(5):
+                try:
+                    os.replace(tmp, dest / PEER_BEAT)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05)
+            if failing is not None and time.monotonic() - failing > 3:
+                log(f"Nhịp tim: ghi lại được vào {dest}.")
+            failing = None
+        except OSError as error:
+            failing = failing or time.monotonic()
+            if time.monotonic() - failing > 3 and time.monotonic() - warned > 15:
+                warned = time.monotonic()
+                log(f"!!! KHÔNG ghi được nhịp tim vào {dest} ({error}). Máy A sẽ tự chạy một máy. Kiểm tra "
+                    f"dây/switch, ping máy A, quyền ghi thư mục chia sẻ.")
+        STOP.wait(every)
+
+
+def wait_for_dest(dest):
+    """Chờ tới khi tạo/ghi được thư mục đích (đường dẫn mạng có thể chưa lên); báo mỗi 10 s."""
+    warned = 0.0
+    while True:
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            probe = dest / "machine_b.probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return
+        except OSError as error:
+            if time.monotonic() - warned > 10:
+                warned = time.monotonic()
+                log(f"!!! Chưa ghi được vào {dest} ({error}); thử lại. Máy A vẫn chạy một mình được.")
+            time.sleep(1)
+
+
 def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, busy):
     """Lần lượt từng cặp theo hạn chót; mỗi cặp dùng thời gian tới sát hạn của nó (tính lại sau cặp trước).
 
     Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó). `busy` bật khi pair_study chạy.
     """
     for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
+        if STOP.is_set():
+            return
         patrols = actual_patrols() or patrols
         name = pair_name(a, b)
         out = work / name
@@ -89,6 +143,10 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
                 try:
                     while proc.poll() is None:
                         time.sleep(2)
+                        if STOP.is_set():
+                            proc.kill()
+                            proc.wait()
+                            return
                         real = actual_patrols()
                         if real is not None and real != patrols:
                             log(f"Máy A chọn {real} xe tuần tra (không phải {patrols}); tính lại khung.")
@@ -209,7 +267,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
     binary = binary_for(config, args.bin)
     flags = list(DEFAULT_FLAGS) + ["--seed", str(args.seed)]
     day, idle = 0, time.monotonic()
-    while day < days:
+    while day < days and not STOP.is_set():
         # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua
         later = next((d for d in range(days - 1, day, -1) if (dest / f"state_{d + 1:02d}.txt").exists()), None)
         if later is not None:
@@ -310,7 +368,13 @@ def run(api, args):
     write_problem(config, work)
     cars = len(config["agents"])
     dest = Path(args.dest)
-    dest.mkdir(parents=True, exist_ok=True)
+    wait_for_dest(dest)
+    STOP.clear()
+    threading.Thread(target=heartbeat, args=(dest,), daemon=True).start()
+    die_at = os.environ.get("HEXUDON_B_DIE_AT")
+    if die_at:  # chỉ để tập dượt đường lùi về một máy của máy A
+        threading.Timer(float(die_at), lambda: (log("Giả lập máy B chết."), STOP.set())).start()
+    log(f"Máy B ghi vào {dest}; nhịp tim {dest / PEER_BEAT} mỗi giây.")
     kinds = None
 
     def actual_kinds():

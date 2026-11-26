@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, PairWorker, auto_of, binary_for, pick_kinds, prepare, saved_mode
+from .cpp_bridge import CppSession, PairWorker, PeerWatch, auto_of, binary_for, pick_kinds, prepare, saved_mode
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -241,7 +241,48 @@ class MatchRunner:
             budget = min(budget, max(0, deadline-self.clock.monotonic()-self.reserve))
         return budget
 
+    def peer_folder(self):
+        peer = self.cpp.get('peer_dir')
+        return None if not peer else (self.folder/'cpp' if peer == 'cpp' else Path(peer))
+
+    def peer_watch(self):
+        """Hai máy (--peer-dir): bộ theo dõi nhịp tim máy B (tạo và chạy ở lần gọi đầu); None nếu một máy."""
+        if self.algorithm != 'cpp' or self.peer_folder() is None:
+            return None
+        if getattr(self, '_peer_watch', None) is None:
+            self._peer_watch = PeerWatch(self.peer_folder())
+            self._peer_watch.start()
+        return self._peer_watch
+
+    def start_pair_worker(self, kinds, starts_at, why):
+        """Một máy (hoặc máy B mất): tính khung cặp ngày ngắn trong nền bằng một nửa số luồng C++."""
+        print(why, flush=True)
+        self.pair_threads = max(1, self.cpp.get('threads', 8)//2)
+        self.pair_worker = PairWorker(self.config, kinds, self.folder/'cpp', starts_at, self.pair_threads,
+                                      binary=self.cpp.get('bin'), log=lambda m: print(m, flush=True))
+        self.pair_worker.start()
+
+    def peer_check(self, day, deadline):
+        """Đầu mỗi ngày (hai máy): máy B còn nhịp tim không. Mất khi trận tính giờ đang chạy thì máy A tự tính
+        khung cặp ngày còn lại (về chế độ một máy) và thôi chờ bài B. Trả True nếu nên chờ bài máy B."""
+        watch = self.peer_watch()
+        if watch is None:
+            return False
+        alive = watch.alive()
+        if alive != getattr(self, '_peer_alive', None) and watch.settled():
+            print(f'Ngày {day+1}: ' + ('máy B đang chạy (có nhịp tim).' if alive else
+                  'KHÔNG thấy nhịp tim máy B -> máy A chạy như một máy.'), flush=True)
+            self._peer_alive = alive
+        if (not alive and watch.settled() and deadline is not None and not self.cpp.get('single')
+                and getattr(self, 'pair_worker', None) is None and 'types' in self.journal):
+            seconds = self.config.get('daySeconds') or [30.]*len(self.config['daySteps'])
+            today_end = deadline
+            self.start_pair_worker(self.journal['types'], lambda d: today_end + sum(seconds[day+1:d]),
+                                   f'Ngày {day+1}: máy B mất -> máy A tự tính khung cặp ngày ngắn còn lại.')
+        return alive
+
     def select(self, board, remote, started):
+        self.peer_watch()  # bắt đầu theo dõi nhịp tim máy B ngay từ cửa sổ chọn xe
         limit = remote.get('selection_deadline_in')
         deadline = started+limit if limit is not None else None
         budget = self.selection_seconds
@@ -290,16 +331,18 @@ class MatchRunner:
                                     timeout=min(8., left), auto=auto_of(self.cpp.get('flags'))) if left > 2. else None
             if self.cpp_mode:
                 print(f'Solver C++ đã dựng cache phân vùng (chế độ {self.cpp_mode}).', flush=True)
-            if self.cpp.get('single') and deadline is not None:
+            watch = self.peer_watch()
+            peer_missing = watch is not None and not watch.alive()
+            if (self.cpp.get('single') or peer_missing) and deadline is not None:
                 # Chế độ một máy: tính khung cặp ngày ngắn trong nền bằng một nửa số luồng; day dùng nửa còn
-                # lại cho tới khi khung xong (hoặc không có cặp nào thì dùng toàn bộ ngay).
+                # lại cho tới khi khung xong (hoặc không có cặp nào thì dùng toàn bộ ngay). Hai máy mà chưa thấy
+                # nhịp tim máy B lúc chọn xe xong cũng vậy: không để đề khó thiếu khung (mất D) vì máy B hỏng.
                 seconds = self.config.get('daySeconds') or [30.]*len(board.day_steps)
                 opening = deadline
-                starts_at = lambda d: opening + sum(seconds[:d])
-                self.pair_threads = max(1, self.cpp.get('threads', 8)//2)
-                self.pair_worker = PairWorker(self.config, kinds, self.folder/'cpp', starts_at, self.pair_threads,
-                                              binary=self.cpp.get('bin'), log=lambda m: print(m, flush=True))
-                self.pair_worker.start()
+                self.start_pair_worker(kinds, lambda d: opening + sum(seconds[:d]),
+                                       'Một máy: tính khung cặp ngày ngắn trong nền.' if self.cpp.get('single') else
+                                       'KHÔNG thấy nhịp tim máy B lúc chọn xe xong -> máy A tự tính khung (một máy); '
+                                       'vẫn nhận bài máy B nếu nó chạy lại.')
             elif self.cpp.get('single') and deadline is None:
                 # Practice không có hạn ngày: tính khung mọi cặp ngày ngắn trước ngày 1 bằng toàn bộ luồng (đúng
                 # việc máy B làm khi thi), rồi mới chơi. Mỗi cặp tối đa PRACTICE_PAIR_SECONDS.
@@ -432,7 +475,7 @@ class MatchRunner:
                 staged = mode=='timed' and self.resubmit and not self.dry_run and budget > 8
                 actions = None
                 if self.algorithm=='cpp':
-                    actions, metrics, budget = self.start_cpp(board, state, day, budget, staged, mode)
+                    actions, metrics, budget = self.start_cpp(board, state, day, budget, staged, mode, deadline)
                 if actions is None and staged and self.algorithm=='tour' and self.two_day:
                     # Các phương án chạy trong nhóm tiến trình suốt ngày; bài nộp nhanh lập trong tiến trình
                     # chính (một tiến trình) để không xếp hàng sau các phương án và trễ bài đầu tiên.
@@ -531,7 +574,7 @@ class MatchRunner:
             self.clock.sleep(self.poll)
 
 
-    def start_cpp(self, board, state, day, budget, staged, mode):
+    def start_cpp(self, board, state, day, budget, staged, mode, deadline=None):
         """Khởi động solver C++ cho ngày này.
 
         staged (trận tính giờ, có nộp lại): lập nhanh một bài bằng tour Python để nộp ngay, C++ chạy
@@ -548,6 +591,7 @@ class MatchRunner:
         if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
             cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
+        peer_wait = self.peer_check(day, deadline)
         threads = self.cpp.get('threads', 8)
         worker = getattr(self, 'pair_worker', None)
         if worker is not None and worker.is_alive():
@@ -556,8 +600,7 @@ class MatchRunner:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
                                  binary=self.cpp.get('bin'), threads=threads,
                                  flags=self.cpp.get('flags', ()), keep_traffic=(mode=='timed'),
-                                 peer_dir=(self.folder/'cpp' if self.cpp.get('peer_dir') == 'cpp'
-                                           else self.cpp.get('peer_dir')))
+                                 peer_dir=self.peer_folder(), peer_wait=peer_wait)
         except Exception as error:
             print(f'Không chạy được solver C++ ({type(error).__name__}: {error}); dùng tour Python.', flush=True)
             return None, None, budget

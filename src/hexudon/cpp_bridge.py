@@ -42,6 +42,44 @@ def peer_name(day):
     return f"day_{day + 1:02d}_seedB.txt"
 
 
+PEER_BEAT = "machine_b.alive"  # máy B ghi lại file này mỗi giây (bộ đếm tăng dần) vào thư mục cpp của máy A
+PEER_STALE = 6.0  # giây không thấy nhịp tim đổi thì coi máy B đã chết / mất mạng
+
+
+class PeerWatch(threading.Thread):
+    """Máy A theo dõi nhịp tim máy B: alive() đúng khi nội dung file đổi trong PEER_STALE giây gần nhất.
+
+    So nội dung chứ không so mtime: đồng hồ hai máy có thể lệch, và mtime qua SMB do máy ghi đặt.
+    """
+
+    def __init__(self, folder, stale=PEER_STALE, poll=0.5):
+        super().__init__(daemon=True)
+        self.path, self.stale, self.poll = Path(folder) / PEER_BEAT, stale, poll
+        self.last, self.changed, self.first = None, None, True
+        self.started_at = time.monotonic()
+
+    def run(self):
+        while True:
+            try:
+                text = self.path.read_text(encoding="utf-8")
+            except OSError:
+                text = None
+            if text and text != self.last:
+                # lần đọc đầu chỉ lấy mốc: file sót lại từ lần chạy trước không được tính là máy B sống
+                if not self.first:
+                    self.changed = time.monotonic()
+                self.last = text
+            self.first = False
+            time.sleep(self.poll)
+
+    def alive(self):
+        return self.changed is not None and time.monotonic() - self.changed < self.stale
+
+    def settled(self):
+        """Đã theo dõi đủ lâu để kết luận máy B không chạy (chưa đủ thì alive() False chưa chắc là chết)."""
+        return self.alive() or time.monotonic() - self.started_at >= self.stale
+
+
 def read_info(path):
     """Các dòng thông tin của file bài: {'look': (L, D, Q), 'state': mã băm} (thiếu thì không có khoá)."""
     info = {}
@@ -254,6 +292,10 @@ class PairWorker(threading.Thread):
             self.log("Một máy: đề không có cặp ngày ngắn; solver dùng toàn bộ luồng.")
             return
         for a, b, deadline, patrols in pairs:
+            if (self.folder / pair_name(a, b)).exists():
+                # chuyển từ hai máy về một máy giữa trận: máy B đã gửi khung cặp này
+                self.log(f"Một máy: khung cặp ngày {a + 1}-{b + 1} đã có (máy B gửi); bỏ qua.")
+                continue
             budget = min(self.max_seconds, self.starts_at(deadline) - time.monotonic() - self.margin)
             if budget < self.min_seconds:
                 self.log(f"Một máy: cặp ngày {a + 1}-{b + 1} chỉ còn {budget:.0f} s trước hạn chót; bỏ qua.")
@@ -279,10 +321,11 @@ class CppSession:
     """Chạy `hexudon day` trong nền; result() đợi kết quả, choose(submitted) cho live.py."""
 
     def __init__(self, config, board, state, budget, folder, binary=None, threads=8, flags=None,
-                 keep_traffic=True, peer_dir=None):
+                 keep_traffic=True, peer_dir=None, peer_wait=True):
         self.board, self.state, self.keep_traffic = board, state, keep_traffic
         self.folder = Path(folder)
         self.peer_dir = Path(peer_dir) if peer_dir else None
+        self.peer_wait = peer_wait  # False (máy B không có nhịp tim): chỉ nhận bài B nếu đã có sẵn, không chờ
         problem = write_problem(config, self.folder)
         day = state.day
         self.state_path = self.folder / f"state_{day + 1:02d}.txt"
@@ -341,7 +384,7 @@ class CppSession:
         path = self.peer_dir / peer_name(self.state.day)
         # Solver máy A có thể dừng sớm (kế hoạch hội tụ) trước khi bài máy B tới; máy B nhắm xong trước hết ngân
         # sách của A, nên chờ bài B tới đúng lúc A định xong (đề dễ: ~6 s), không quá. Đề khó A chạy hết ngân sách.
-        wait_until = self.started + self.budget - 0.2
+        wait_until = self.started + self.budget - 0.2 if self.peer_wait else 0.0
         while not path.exists() and time.time() < wait_until:
             time.sleep(0.05)
         try:

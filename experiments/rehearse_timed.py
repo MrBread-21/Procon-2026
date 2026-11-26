@@ -144,6 +144,10 @@ def main():
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
     parser.add_argument("--machine-b-threads", type=int, default=0,
                         help="> 0: chạy máy B (khung cặp ngày + portfolio) trong một luồng với máy chủ giả; máy A --peer-dir")
+    parser.add_argument("--peer-no-b", action="store_true",
+                        help="Máy A chạy --peer-dir nhưng không có máy B (thử đường lùi về một máy)")
+    parser.add_argument("--show", default="",
+                        help="In các dòng log của máy A khớp biểu thức này (vd 'nhịp tim|máy B|Một máy')")
     parser.add_argument("--machine-b-runs", type=int, default=1, help="Số seed máy B chạy song song mỗi ngày")
     parser.add_argument("--cpp-easy-seconds", type=float, default=6.0, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 6 như client")
     args = parser.parse_args()
@@ -164,7 +168,7 @@ def main():
         cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": args.cpp_flags.split(),
                "easy_seconds": args.cpp_easy_seconds,
                "single": args.single_machine,
-               "peer_dir": "cpp" if args.machine_b_threads else None} if args.algorithm == "cpp" else None
+               "peer_dir": "cpp" if args.machine_b_threads or args.peer_no_b else None} if args.algorithm == "cpp" else None
         return MatchRunner(server, "rehearsal", folder, algorithm=args.algorithm, mode="timed", seconds=None,
                            selection_seconds=None, poll=0.3, clock=Clock, predictor=predictor,
                            workers=args.workers, cpp=cpp)
@@ -194,8 +198,9 @@ def main():
                 make_runner(folder).run()
     days = len(server.board.day_steps)
     missed = [d + 1 for d in range(days) if d not in server.pending]
+    import re
     for line in log.getvalue().splitlines():
-        if "bị tắt" in line:
+        if "bị tắt" in line or (args.show and re.search(args.show, line)):
             print(line)
     print(f"{args.case}: điểm {server.state.score()} | vai trò {server.kinds} | ngày không có bài: {missed}")
     print("Các lần nộp (ngày, giây kể từ đầu ngày):", server.submissions)
