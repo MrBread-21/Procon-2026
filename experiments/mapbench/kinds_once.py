@@ -19,9 +19,10 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--seconds", type=float, default=16.0, help="Như client: ~55% của 30 s chọn xe")
     parser.add_argument("--threads", type=int, default=7)
+    parser.add_argument("--map-dir", default=str(ROOT / "experiments/mapbench/maps"))
     args = parser.parse_args()
     rows = []
-    for path in sorted((ROOT / "experiments/mapbench/maps").glob(args.maps + ".json")):
+    for path in sorted(Path(args.map_dir).glob(args.maps + ".json")):
         cfg = json.loads(path.read_text(encoding="utf-8-sig"))
         folder = ROOT / "experiments/mapbench/work/kinds_once" / path.stem
         folder.mkdir(parents=True, exist_ok=True)
