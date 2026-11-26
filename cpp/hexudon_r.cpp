@@ -1944,6 +1944,7 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
 }
 
 static int g_rounds = 1;  // --rounds
+static double g_fuelShort = 0;  // --fuel-short
 static int g_tourLS = 0;  // --tourls
 static atomic<int> g_tourAcc{0};
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
@@ -1981,6 +1982,10 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     for (int h = 0; h < C.Hh; h++) {
         int nx = d + h + 1;
         if (nx < D && nx < (int)cm.fixedDay.size() && cm.fixedDay[nx]) C.fuelW[h] = opt.fuelBefore;
+        else if (g_fuelShort > 0 && nx < D) {  // --fuel-short: không có khung vẫn giữ xăng trước ngày ngắn
+            double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+            if (daySteps[nx] < opt.w.shortFrac * mean) C.fuelW[h] = g_fuelShort;
+        }
     }
     C.matchBrands = ms.matchB;
     C.NP = NP; C.NR = NR; C.hubs = cm.hubs; C.nearSpots = cm.nearSpots; C.w = opt.w;
@@ -2803,6 +2808,7 @@ int main(int argc, char** argv) {
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
     g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
     g_rounds = stoi(arg(argc, argv, "--rounds", "1"));
+    g_fuelShort = stod(arg(argc, argv, "--fuel-short", "0"));
     g_tourLS = stoi(arg(argc, argv, "--tourls", "0"));
     Search::g_tourLen = stoi(arg(argc, argv, "--tourlen", "3"));
     Search::g_tourMs = stod(arg(argc, argv, "--tourms", "0"));
