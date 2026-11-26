@@ -47,4 +47,5 @@ Write-Host "== XONG. Địa chỉ IPv4 của máy A:"
 Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
     Select-Object InterfaceAlias, IPAddress | Format-Table -AutoSize
 Write-Host "Trên máy B (Windows):  net use \\<IP máy A>\live /user:$env:COMPUTERNAME\$User"
-Write-Host "Trên máy B (Linux):    sudo mount -t cifs //<IP máy A>/live /mnt/live -o username=$User,uid=`$(id -u),vers=3.0"
+Write-Host "Trên máy B (Linux):    sudo mount -t cifs //<IP máy A>/live /mnt/live -o username=$User,domain=$env:COMPUTERNAME,uid=`$(id -u),gid=`$(id -g),vers=3.0"
+Write-Host "   (thiếu domain=$env:COMPUTERNAME thì Linux báo mount error(13): Permission denied)"

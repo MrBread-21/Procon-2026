@@ -228,24 +228,48 @@ Hai máy cần có cùng lúc hai thứ:
 
 Mang theo: switch, 3 dây LAN, bộ USB–LAN nếu laptop thiếu cổng, và điện thoại phát Internet dự phòng.
 
-### 2. Thiết lập máy A (một lần, PowerShell quyền admin)
+### 2. Thiết lập máy A (một lần, cmd hoặc PowerShell **quyền admin**)
 
-```powershell
-# Windows chỉ cho chia sẻ file khi mạng đang dùng là Private
-Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
-# mở tường lửa cho chia sẻ file và ping (tên nhóm theo mã, đúng cả với Windows tiếng Việt)
-Enable-NetFirewallRule -Group "@FirewallAPI.dll,-28502"
-# chia sẻ thư mục chạy, chỉ cấp quyền cho tài khoản của máy B
-New-Item -ItemType Directory -Force F:\Research\Procon2026\BTL_TTUD\results\live
-New-SmbShare -Name live -Path F:\Research\Procon2026\BTL_TTUD\results\live -ChangeAccess "TEN-MAY-B\ten-tai-khoan"
-ipconfig   # ghi lại IPv4 của máy A (cổng đang nối với máy B)
+```
+powershell -ExecutionPolicy Bypass -File "F:\Research\Procon2026\BTL_TTUD\experiments\lan\setup_a.ps1" -StaticIp 192.168.50.1
 ```
 
-- **Máy B đăng nhập bằng tài khoản Microsoft** và `-ChangeAccess` không nhận tên đó:
-  1. Trên máy A, tạo một tài khoản local có mật khẩu, ví dụ `teamb`.
-  2. Cấp quyền share cho `MAY-A\teamb`.
-  3. Từ máy B, đăng nhập share bằng tài khoản đó: `net use \\<IP máy A>\live /user:<tên máy A>\teamb`.
-- **Cắm sang mạng khác** (đổi phòng, đổi switch): mạng mới có thể là Public. Chạy lại dòng `Set-NetConnectionProfile`.
+Script `experiments/lan/setup_a.ps1` làm các việc sau:
+- đặt IP tĩnh cho cổng dây, không gateway (bỏ `-StaticIp` nếu dùng router/switch có DHCP);
+- đặt mạng Private và mở tường lửa cho chia sẻ file và ping;
+- tạo tài khoản local `teamb` (hỏi mật khẩu);
+- chia sẻ `results\live` thành `\\<IP máy A>\live`, cấp quyền ghi cho `teamb` ở **cả share lẫn NTFS**.
+  Thiếu quyền NTFS thì share vẫn cho vào, nhưng ghi file sẽ báo Access denied.
+
+Lưu ý:
+- Mở cửa sổ admin bằng chuột phải vào Command Prompt, chọn **Run as administrator**.
+  Cửa sổ thường mở ở `C:\Users\...` là chưa có quyền admin.
+- Trong cmd, `cd F:\...` không chuyển sang ổ F. Dùng đường dẫn đầy đủ như lệnh trên, hoặc `cd /d F:\...`.
+- Dán **từng lệnh**, không dán kèm thông báo lỗi cũ, vì cmd sẽ chạy từng dòng đó như một lệnh.
+- Quên mật khẩu `teamb` thì đặt lại: `net user teamb <mật khẩu mới>`.
+- Cắm dây xong mà mạng dây là Public: tường lửa đã mở SMB cho cả Public. Muốn chắc hơn thì chạy
+  `powershell -Command "Set-NetConnectionProfile -InterfaceAlias Ethernet -NetworkCategory Private"`.
+
+**Máy B chạy Linux.** Đã thử thật ngày 27/11: server Ubuntu nối dây thẳng với laptop, Internet đi qua Wi‑Fi.
+
+```bash
+ip -br addr                     # tìm cổng dây (en..., eth...); NO-CARRIER = dây chưa thông
+sudo nmcli con add type ethernet ifname <cổng dây> con-name lan50 ipv4.method manual \
+    ipv4.addresses 192.168.50.2/24 ipv4.never-default yes ipv6.method ignore
+sudo nmcli con up lan50
+sudo apt install -y cifs-utils
+sudo mkdir -p /mnt/live
+sudo mount -t cifs //192.168.50.1/live /mnt/live -o username=teamb,domain=<TÊN-MÁY-A>,uid=$(id -u),gid=$(id -g),vers=3.0
+```
+
+- **Thiếu `domain=<TÊN-MÁY-A>` thì lệnh mount báo `mount error(13): Permission denied`.** `<TÊN-MÁY-A>` là tên máy
+  Windows mà `setup_a.ps1` in ra, ví dụ `DESKTOP-ME2ISJ5`.
+- Cài repo trên máy B mà không cần GitHub:
+  1. Trên máy A, tạo bundle trong thư mục chia sẻ: `git bundle create results/live/btl_ttud.bundle cpp-solver`.
+  2. Trên máy B: `git clone -b cpp-solver /mnt/live/btl_ttud.bundle BTL_TTUD`.
+  3. Rồi build: `bash cpp/build.sh`. Đã chạy được với g++ 15 và Python 3.14.
+- Token: chép `.env` từ máy A sang máy B qua thư mục chia sẻ, rồi chuyển hẳn khỏi thư mục chia sẻ:
+  `mv /mnt/live/.env_for_b .env`.
 
 ### 3. Test mạng trước giờ thi (trên máy B)
 
@@ -270,7 +294,9 @@ website và dán vào `.env` của **cả hai máy**. Chạy `--preflight` trên
 | `ping` hết giờ | mạng máy A là Public / tường lửa | chạy lại hai dòng đầu ở mục 2 |
 | `ipconfig` ra `169.254.x.x` | phòng chỉ cấp một IP, hoặc dây/switch chưa nối lên | dùng cách 2 (IP tĩnh + Internet qua Wi‑Fi) |
 | ping được nhưng cổng 445 hỏng | chưa mở nhóm tường lửa chia sẻ file | chạy `Enable-NetFirewallRule` ở mục 2 |
-| `New-Item` báo Access denied | sai tài khoản được cấp quyền share | `net use ... /user:...` hoặc cấp lại `-ChangeAccess` |
+| `New-Item` báo Access denied | sai tài khoản, hoặc thiếu quyền NTFS | chạy lại `setup_a.ps1`; `net use ... /user:<TÊN-MÁY-A>\teamb` |
+| Linux `mount error(13)` | sai mật khẩu hoặc thiếu `domain=` | `net user teamb <mật khẩu>` trên máy A; thêm `domain=<TÊN-MÁY-A>` |
+| laptop báo Ethernet Disconnected, Linux `NO-CARRIER` | dây chưa cắm chặt hoặc dây hỏng | cắm lại tới khi nghe "tách", đèn cổng phải sáng; thử dây khác |
 | máy B không ra Internet | dùng cách 2 mà điền gateway cho cổng dây | xoá gateway của cổng dây |
 
 Để thử trọn vẹn hai máy trước ngày thi, chạy Practice với máy B thật (xem mục Practice bên dưới):
@@ -290,6 +316,13 @@ python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 
 ```powershell
 $env:PYTHONPATH = "src"
 python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\<IP máy A>\live\<id trận>_<id đội>\cpp" --portfolio
+```
+
+Máy B chạy Linux, sau khi đã mount thư mục chia sẻ vào `/mnt/live` (mục 2):
+
+```bash
+cd ~/BTL_TTUD
+PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b ID_TRAN --dest /mnt/live/<id trận>_<id đội>/cpp --portfolio
 ```
 
 - Thư mục làm việc của máy A là `results\live\<id trận>_<id đội>\cpp\`. Máy B ghi đúng vào thư mục đó.
