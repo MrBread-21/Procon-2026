@@ -26,6 +26,8 @@ from hexudon.model import Agent, Board, State  # noqa: E402
 from hexudon.simulator import simulate_day  # noqa: E402
 
 MAPS = ROOT / "experiments/mapbench/maps"
+FREE_END = False  # --free-end: ô cuối tự do (chỉ tối đa suất hôm nay)
+SIM_LOOSE = None  # None = theo LOOSE; False = CP-SAT bỏ xăng nhưng simulator chấm xăng thật
 LOOSE = False  # --ignore-fuel: cận trên, bỏ ràng buộc xăng (xe nào cũng được giải lại)
 
 
@@ -99,10 +101,10 @@ def solve_cars(board, state, steps, free, base_cells, fixed_counts, must_brand, 
 
     spots = {s["pos"]: s for s in board.spots}
     starts = {k: base_cells[k][0] for k in free}
-    ends = {k: base_cells[k][-1] for k in free}
+    ends = {k: (None if FREE_END else base_cells[k][-1]) for k in free}
     # điểm còn kho cho các xe free (sau các xe khác): fixed_counts[pos] lượt của xe khác
     avail = [p for p, s in spots.items() if fixed_counts.get(p, 0) < s["stocks"]]
-    nodes = sorted(set(avail) | set(starts.values()) | set(ends.values()))
+    nodes = sorted(set(avail) | set(starts.values()) | {e for e in ends.values() if e is not None})
     table = {p: dijkstra(board, state.traffic, p) for p in nodes}
     model = cp_model.CpModel()
     visit, skips = {}, {}
@@ -129,7 +131,7 @@ def solve_cars(board, state, steps, free, base_cells, fixed_counts, must_brand, 
             for b in names:
                 if b == s_node or b == a:
                     continue
-                d = dist_a.get(cell(b))
+                d = (0, 0) if cell(b) is None else dist_a.get(cell(b))
                 if d is None or d[0] > steps:
                     continue
                 lit = model.NewBoolVar("")
@@ -144,7 +146,7 @@ def solve_cars(board, state, steps, free, base_cells, fixed_counts, must_brand, 
         arcs_of[k] = (names, lits, cell)
         # gợi ý: thứ tự ghé lần đầu các điểm (trong names) của lộ trình gốc
         order, seen = [], set()
-        for p in base_cells[k][1:-1]:
+        for p in (base_cells[k][1:] if FREE_END else base_cells[k][1:-1]):
             if p in index and p not in seen and p not in (starts[k], ends[k]):
                 seen.add(p)
                 order.append(p)
@@ -180,15 +182,16 @@ def solve_cars(board, state, steps, free, base_cells, fixed_counts, must_brand, 
         cur, moves, used = ("S", k), [], 0
         while cur != ("E", k):
             b = nxt[cur]
-            moves += path_moves(table[cell(cur)][1], cell(b))
-            used += table[cell(cur)][0][cell(b)][0]
+            if cell(b) is not None:
+                moves += path_moves(table[cell(cur)][1], cell(b))
+                used += table[cell(cur)][0][cell(b)][0]
             cur = b
         plans[k] = moves + ([-(steps - used)] if steps > used else [])
     return plans
 
 
 def day_score(board, state, actions, steps):
-    if LOOSE:  # xăng vô hạn (cả bình đầy khi gặp xe tiếp tế) để simulator không loại bài
+    if (LOOSE if SIM_LOOSE is None else SIM_LOOSE):  # xăng vô hạn (cả bình đầy khi gặp xe tiếp tế) để simulator không loại bài
         from copy import deepcopy
         state, board = deepcopy(state), deepcopy(board)
         board.fuel_limit = 10 ** 6
@@ -228,8 +231,8 @@ def polish_day(board, state, actions, steps, group, seconds):
         score, result = day_score(board, state, trial, steps)
         if score is None or score <= best:
             continue
-        if any(result.agents[i].pos != after.agents[i].pos or (not LOOSE and result.agents[i].fuel < after.agents[i].fuel)
-               for i in free):
+        if not FREE_END and any(result.agents[i].pos != after.agents[i].pos or
+                                (not LOOSE and result.agents[i].fuel < after.agents[i].fuel) for i in free):
             continue
         best_actions, best = trial, score
         cells = [walk(board, state, a, ag.pos)[0] for a, ag in zip(best_actions, state.agents)]
@@ -243,19 +246,25 @@ def main():
     parser.add_argument("--cars", type=int, default=1)
     parser.add_argument("--seconds", type=float, default=3.0)
     parser.add_argument("--ignore-fuel", action="store_true", help="Cận trên: bỏ ràng buộc xăng")
+    parser.add_argument("--free-end", action="store_true", help="Ô cuối tự do: chỉ tối đa suất hôm nay")
+    parser.add_argument("--check-fuel", action="store_true",
+                        help="Với --ignore-fuel: CP-SAT bỏ xăng nhưng chỉ nhận bài hợp lệ với xăng thật (simulator)")
+    parser.add_argument("--plan", default="cpp", help="Tiền tố file bài: cpp (run_day_bench) hoặc out (replay_positions)")
+    parser.add_argument("--map", help="Tên đề trong maps/ khi tên thư mục không phải tên đề (vd replay_*)")
     args = parser.parse_args()
-    global LOOSE
-    LOOSE = args.ignore_fuel
+    global LOOSE, FREE_END, SIM_LOOSE
+    LOOSE, FREE_END = args.ignore_fuel, args.free_end
+    SIM_LOOSE = False if args.check_fuel else None
     total_base = total_best = 0
     for folder in sorted(Path(args.work).glob(args.maps)):
-        cfg = json.loads((MAPS / f"{folder.name}.json").read_text(encoding="utf-8-sig"))
+        cfg = json.loads((MAPS / f"{args.map or folder.name}.json").read_text(encoding="utf-8-sig"))
         players = cfg.get("players", 1) or 1
         board = Board.from_dict(dict(cfg, busyThreshold=cfg["busyThreshold"] * players,
                                      jammedThreshold=cfg["jammedThreshold"] * players))
         row = []
         started = time.time()
         for d in range(len(board.day_steps)):
-            sp, cp = folder / f"state_{d + 1:02d}.txt", folder / f"cpp_{d + 1:02d}.txt"
+            sp, cp = folder / f"state_{d + 1:02d}.txt", folder / f"{args.plan}_{d + 1:02d}.txt"
             if not sp.exists() or not cp.exists():
                 continue
             _, state = read_state(sp)
