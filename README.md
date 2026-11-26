@@ -231,7 +231,10 @@ Máy B làm hai việc song song:
   - Đề khó: chạy tới còn 4 s trước hạn ngày.
   - Đề dễ: B đọc `cache.bin.mode` của A và dừng ở khoảng 4,8 s (`--easy-seconds`, mặc định 6, phải bằng
     `--cpp-easy-seconds` của client). A chờ bài B tới hết 6 s của mình rồi chọn bài tốt hơn.
-  - Đo 8 Mock, 3 cặp seed: một máy 5567/5583/5576, hai máy 5583/5589/5596 (+14 Q/lượt, D bằng).
+  - Mỗi ngày B chạy nhiều seed song song (`--portfolio-runs`, mặc định số luồng // 5: 16 luồng là 3 seed × 5
+    luồng), rồi gửi bài tốt nhất. Lúc đang tính khung cặp ngày thì chỉ chạy 1 seed.
+  - Đo 8 Mock, 6 s, A seed 1/3: một máy 5567/5583, A + 1 seed B 5583/5589, A + 3 seed B 5601/5601 (+26 Q/lượt,
+    D bằng). Chọn theo look tốt hơn chọn theo suất hôm nay (5589/5578).
 
 **Quy tắc an toàn:**
 - không reset trận chính thức;
