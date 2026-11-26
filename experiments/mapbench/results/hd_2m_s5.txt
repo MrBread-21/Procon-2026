@@ -1,0 +1,6 @@
+gen_lowfuel_1            [1, 1, 0, 0, 0] D_ref 320 | [32, 309, 340] max 22.48s/ngày lỗi [] khung [] D/ngày [32, 32, 31, 31, 29, 31, 30, 32, 32, 29] bài chọn BBBBAAAAAA
+gen_p28_1                [0, 1, 0, 0, 0] D_ref 320 | [32, 317, 361] max 22.48s/ngày lỗi [] khung [] D/ngày [32, 32, 32, 30, 31, 32, 32, 32, 32, 32] bài chọn AAAAAAAABB
+gen_shortpair_0          [0, 0, 0, 1, 0] D_ref 320 | [32, 312, 404] max 22.49s/ngày lỗi [] khung [(6, 7, 150, True)] D/ngày [32, 32, 32, 32, 32, 32, 30, 27, 31, 32] bài chọn BBBBBBBABB
+gen_shortpair_1          [0, 0, 0, 1, 0] D_ref 320 | [32, 304, 367] max 22.48s/ngày lỗi [] khung [(6, 7, 150, False)] D/ngày [32, 32, 32, 32, 30, 27, 27, 28, 32, 32] bài chọn BBBBBAABBB
+real_m28_q1              [0, 0, 0, 0, 1] D_ref 320 | [32, 315, 386] max 22.48s/ngày lỗi [] khung [(6, 7, 150, False)] D/ngày [32, 32, 32, 32, 31, 31, 30, 31, 32, 32] bài chọn BBAABBBBBB
+real_m28_q4              [0, 0, 0, 0, 1] D_ref 320 | [32, 320, 401] max 22.48s/ngày lỗi [] khung [(4, 5, 90, True)] D/ngày [32, 32, 32, 32, 32, 32, 32, 32, 32, 32] bài chọn BBBBBBBAAA
