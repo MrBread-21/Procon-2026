@@ -90,7 +90,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
         result = simulate_day(board, state, actions, steps)
         daily.append(result.state.daily_sum - state.daily_sum)
         state = result.state
-    row = {"score": list(state.score()), "daily": daily, "max_secs": max(times), "failures": failures,
+    row = {"score": list(state.score()), "daily": daily, "max_secs": max(times), "times": times, "failures": failures,
            "late": late, "frames": made, "mode": mode}
     if peer_seed:
         row["sources"] = "".join(sources)
