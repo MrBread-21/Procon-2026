@@ -226,8 +226,12 @@ python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\MAY-A\live\<id trận>_<id
 
 Máy B làm hai việc song song:
 - **Khung cặp ngày ngắn**: tính trong luồng nền tới sát hạn chót, chừa 12 s.
-- **Portfolio**: mỗi ngày đọc `state_XX.txt` của A, chạy `day` với seed 2 tới còn 4 s, rồi ghi
-  `day_XX_seedB.txt` (ghi file `.tmp` rồi mới đổi tên).
+- **Portfolio**: mỗi ngày đọc `state_XX.txt` của A, chạy `day` với seed 2, rồi ghi `day_XX_seedB.txt`
+  (ghi file `.tmp` rồi mới đổi tên).
+  - Đề khó: chạy tới còn 4 s trước hạn ngày.
+  - Đề dễ: B đọc `cache.bin.mode` của A và dừng ở khoảng 4,8 s (`--easy-seconds`, mặc định 6, phải bằng
+    `--cpp-easy-seconds` của client). A chờ bài B tới hết 6 s của mình rồi chọn bài tốt hơn.
+  - Đo 8 Mock, 3 cặp seed: một máy 5567/5583/5576, hai máy 5583/5589/5596 (+14 Q/lượt, D bằng).
 
 **Quy tắc an toàn:**
 - không reset trận chính thức;
