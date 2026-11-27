@@ -1227,6 +1227,17 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
     return out;
 }
 
+// --hshort 3: ngày ngay trước ngày ngắn (< --hshort-frac × số bước TB, mặc định 0,6) trên đề dễ (horizon 1), lượt sinh gốc
+// chia đôi: nửa thời gian horizon 1 như thường + nửa horizon 2 (lập cùng ngày mai, đổi ít suất hôm nay lấy vị trí cuối
+// tốt cho ngày ngắn), gộp gốc theo sig rồi beam nhìn trước chọn. Đề khó (horizon 2) không đổi. Mặc định tắt (0).
+// Đo (hexudon_r, 8 Mock cả trận 6 s): judge-node 5 luồng 6 lượt TB +8 Q/trận, dao động hẹp hơn; laptop 7 luồng xem commit.
+static int g_hShort = 0;
+static double g_hFrac = 0.6;
+static bool nextIsShort(int d, double frac) {
+    if (d + 1 >= D) return false;
+    double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+    return daySteps[d + 1] < frac * mean;
+}
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
@@ -1633,7 +1644,17 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         if (!quick.empty()) g_anytime(quick[0]);
     }
     double p1ms = L == 0 ? budget - 300.0 - elapsed() : budget * opt.p1;
-    vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+    vector<MState> roots;
+    if (g_hShort == 3 && L > 0 && opt.horizon < 2 && nextIsShort(d, g_hFrac)) {
+        roots = expandState(cm, root, d, opt, p1ms * 0.5, opt.rcands, 0);
+        RunOpt o2 = opt; o2.horizon = 2;
+        auto more = expandState(cm, root, d, o2, p1ms * 0.5, opt.rcands, 300);
+        for (auto& m : more) {
+            bool dup = false;
+            for (auto& r : roots) if (r.sig == m.sig) dup = true;
+            if (!dup) roots.push_back(std::move(m));
+        }
+    } else roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
     for (auto& q : quick) roots.push_back(std::move(q));  // ngày cuối: bài nhanh cũng là một ứng viên
     if (roots.empty()) { okOut = false; return root; }
     if (g_anytime && L > 0) {
@@ -2015,6 +2036,8 @@ int main(int argc, char** argv) {
     opt.reuse = stoi(arg(argc, argv, "--reuse", "1"));
     opt.terrSeed = stoi(arg(argc, argv, "--terr", "1"));
     opt.rdepthShort = stoi(arg(argc, argv, "--rdepth-short", "3"));
+    g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
+    g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.6"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
     opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
     opt.pairFile = arg(argc, argv, "--pair", "");
