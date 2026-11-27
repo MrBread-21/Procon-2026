@@ -19,7 +19,7 @@ from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
 from .two_day import TwoDaySession
-from .cpp_bridge import CppSession, PairWorker, PeerWatch, auto_of, binary_for, pick_kinds, prepare, saved_mode
+from .cpp_bridge import CppSession, PairWorker, PeerWatch, auto_of, binary_for, easy_cap, pick_kinds, prepare, saved_mode
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -594,7 +594,9 @@ class MatchRunner:
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
             # Practice không tính thời gian phản hồi (bảng xếp hạng ghi 0 s mọi đội) nên chạy đủ ngân sách:
             # 5 map Practice, 4 luồng, 6 s vs 20-23 s: Q q2-q5 +18 (seed 1) và +48 (seed 3), D q1/q4 +1..+3.
-            cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
+            # --cpp-short-seconds: ngày ngay trước ngày ngắn được thêm giờ (mặc định 0 = tắt).
+            cpp_budget = min(cpp_budget, easy_cap(self.config, day, self.cpp['easy_seconds'],
+                                                  self.cpp.get('short_seconds') or 0.))
         peer_wait = self.peer_check(day, deadline)
         threads = self.cpp.get('threads', 8)
         worker = getattr(self, 'pair_worker', None)
@@ -840,6 +842,9 @@ def main():
     parser.add_argument('--cpp-easy-seconds',type=float,default=6.,
                         help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2, mặc định 6: Mock 8 câu tổng Q '
                              '5590 ở 6 s, nộp cuối ~5,5 s); đề khó giữ ngân sách thường để không mất D')
+    parser.add_argument('--cpp-short-seconds',type=float,default=0.,
+                        help='Đề dễ: ngày ngay trước ngày ngắn (< 0,6 × số bước TB) được chừng này giây thay vì '
+                             '--cpp-easy-seconds (vd. 12; máy B cần --short-seconds bằng giá trị này); 0 = tắt')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
@@ -877,6 +882,7 @@ def main():
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
     cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
+         'short_seconds':args.cpp_short_seconds,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')
