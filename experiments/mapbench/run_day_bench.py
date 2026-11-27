@@ -27,6 +27,7 @@ from hexudon.simulator import simulate_day  # noqa: E402
 BENCH = ROOT / "experiments/mapbench"
 FULL_PAIR = False
 POLISH = 0.0  # --polish S: sau bài C++ mỗi ngày, giải lại chính xác từng xe (CP-SAT, ô cuối tự do, xăng thật), S giây/xe
+SHORT_BUDGET, SHORT_FRAC = 0.0, 0.6  # --short-budget S: ngày mà ngày sau ngắn (< SHORT_FRAC × TB bước) được S giây
 PEER_RUNS = 1  # --peer-runs: số seed máy B mỗi ngày (chạy lần lượt, mỗi seed đủ --peer-threads)  # --pair-full: máy B mạnh, dùng nguyên --pair-seconds cho mọi cặp
 
 
@@ -72,9 +73,13 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
             i = base.index("--seed")
             del base[i:i + 2]
         peer_flags = base + ["--seed", str(peer_seed)]
+    mean_steps = sum(board.day_steps) / len(board.day_steps)
     for day, steps in enumerate(board.day_steps):
         started = time.time()
-        session = CppSession(cfg, board, state, budget, folder, binary=binary, threads=threads, flags=flags,
+        today = budget
+        if SHORT_BUDGET and day + 1 < len(board.day_steps) and board.day_steps[day + 1] < SHORT_FRAC * mean_steps:
+            today = max(budget, SHORT_BUDGET)
+        session = CppSession(cfg, board, state, today, folder, binary=binary, threads=threads, flags=flags,
                              peer_dir=folder if peer_seed else None)
         actions = session.result()
         times.append(round(time.time() - started, 2))
@@ -82,7 +87,7 @@ def play(cfg, kinds, budget, threads, folder, binary, flags, pair_bin=None, pair
             late.append(day + 1)
         if peer_seed:
             peer_day(binary_for(cfg, binary), peer_problem, session.state_path.read_bytes(), day, peer_folder, folder,
-                     budget, peer_threads or threads, peer_flags, runs=PEER_RUNS, parallel=False)
+                     today, peer_threads or threads, peer_flags, runs=PEER_RUNS, parallel=False)
             actions, source, _ = session.best()
             sources.append(source)
         if POLISH and actions is not None:
@@ -124,11 +129,15 @@ def main():
     parser.add_argument("--peer-seed", type=int, default=0, help="> 0: portfolio hai máy, seed của máy B")
     parser.add_argument("--polish", type=float, default=0.0,
                         help="> 0: hậu xử lý mỗi ngày bằng day_polish (1 xe, ô cuối tự do, xăng thật), giây CP-SAT mỗi xe")
+    parser.add_argument("--short-budget", type=float, default=0.0,
+                        help="> 0: ngày mà ngày sau ngắn (< --short-frac × số bước TB) được chừng này giây thay vì --budget")
+    parser.add_argument("--short-frac", type=float, default=0.6)
     parser.add_argument("--peer-runs", type=int, default=1, help="Số seed máy B mỗi ngày, gửi bài tốt nhất")
     parser.add_argument("--peer-threads", type=int, default=0, help="Luồng máy B (0 = bằng --threads)")
     parser.add_argument("--pair-from", help="Thư mục chứa khung có sẵn pair_<a>_<b>.txt (0-based), chép vào trước ngày 1; {map} = tên map")
     args = parser.parse_args()
-    global FULL_PAIR, PEER_RUNS, POLISH
+    global FULL_PAIR, PEER_RUNS, POLISH, SHORT_BUDGET, SHORT_FRAC
+    SHORT_BUDGET, SHORT_FRAC = args.short_budget, args.short_frac
     POLISH = args.polish
     FULL_PAIR = args.pair_full
     PEER_RUNS = args.peer_runs
