@@ -1946,6 +1946,17 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
 static int g_rounds = 1;  // --rounds
 static double g_fuelShort = 0;  // --fuel-short
 static int g_tourLS = 0;  // --tourls
+// --hshort M: ngày đứng trước ngày ngắn lập cùng ngày mai (horizon 2) để SA đổi một ít suất hôm nay lấy vị trí cuối
+// tốt cho ngày ngắn (DAU 2 hơn mình nhiều nhất ở ngày ngắn nhất: Q06 d6 56/49). 1 = mọi lần mở rộng, 2 = chỉ lượt
+// sinh gốc (salt < 1000), 3 = gốc trộn: nửa thời gian horizon 1 + nửa horizon 2, beam nhìn trước chọn.
+static int g_hShort = 0;
+static double g_hFrac = 0.85;  // --hshort-frac: ngưỡng ngày ngắn cho --hshort (phần trung bình số bước)
+static int g_crn = 0;  // --crn: các nút cùng tầng beam dùng chung salt (so sánh công bằng hơn)
+static bool nextIsShort(int d, double frac) {
+    if (d + 1 >= D) return false;
+    double mean = 0; for (int x : daySteps) mean += x; mean /= D;
+    return daySteps[d + 1] < frac * mean;
+}
 static atomic<int> g_tourAcc{0};
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
@@ -1955,7 +1966,9 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     Tables tb, tbNext;
     buildTables(tb, st, opt.threads, cm.ban(d), opt.banPen);
     Ctx C;
-    C.Hh = min(opt.horizon, D - d);
+    int hz = opt.horizon;
+    if ((g_hShort == 1 || (g_hShort == 2 && salt < 1000)) && nextIsShort(d, g_hFrac)) hz = max(hz, 2);
+    C.Hh = min(hz, D - d);
     bool usePred = opt.predTraffic && d >= 1 && C.Hh > 1;
     if (usePred) buildTables(tbNext, statusFrom(&ms.stay1, &ms.stay1), opt.threads, cm.ban(d + 1), opt.banPen);
     for (int h = 0; h < C.Hh; h++) { C.S.push_back(daySteps[d + h]); C.tb.push_back(h > 0 && usePred ? &tbNext : &tb); }
@@ -2404,7 +2417,18 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         if (!quick.empty()) g_anytime(quick[0]);
     }
     double p1ms = L == 0 ? budget - 300.0 - elapsed() : budget * opt.p1;
-    vector<MState> roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+    vector<MState> roots;
+    bool mix = g_hShort == 3 && L > 0 && opt.horizon < 2 && nextIsShort(d, g_hFrac);
+    if (mix) {
+        roots = expandState(cm, root, d, opt, p1ms * 0.5, opt.rcands, 0);
+        RunOpt o2 = opt; o2.horizon = 2;
+        auto more = expandState(cm, root, d, o2, p1ms * 0.5, opt.rcands, 300);
+        for (auto& m : more) {
+            bool dup = false;
+            for (auto& r : roots) if (r.sig == m.sig) dup = true;
+            if (!dup) roots.push_back(std::move(m));
+        }
+    } else roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
     for (auto& q : quick) roots.push_back(std::move(q));  // ngày cuối: bài nhanh cũng là một ứng viên
     if (roots.empty()) { okOut = false; return root; }
     if (g_anytime && L > 0) {
@@ -2468,7 +2492,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
                 if (per < 50) break;
                 expansions--;
                 double t0 = elapsed();
-                auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
+                auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + (g_crn ? 0 : ni));
                 ovh = max(ovh, elapsed() - t0 - per);
                 for (auto& c : ch) {
                     int d1 = nodes[ni].d1;
@@ -2808,6 +2832,9 @@ int main(int argc, char** argv) {
     opt.opSeed = stoi(arg(argc, argv, "--opseed", "0"));
     g_fuelAlloc = stoi(arg(argc, argv, "--fuel-alloc", "0"));
     g_rounds = stoi(arg(argc, argv, "--rounds", "1"));
+    g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
+    g_crn = stoi(arg(argc, argv, "--crn", "0"));
+    g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.85"));
     g_fuelShort = stod(arg(argc, argv, "--fuel-short", "0"));
     g_tourLS = stoi(arg(argc, argv, "--tourls", "0"));
     Search::g_tourLen = stoi(arg(argc, argv, "--tourlen", "3"));
