@@ -59,6 +59,9 @@ def main():
     parser.add_argument("--peer-runs", type=int, default=0)
     parser.add_argument("--peer-threads", type=int, default=5)
     parser.add_argument("--pair-from", default="", help="thư mục khung pair_<a>_<b>.txt có sẵn cho đội mình")
+    parser.add_argument("--our-players", type=int, default=0,
+                        help="players trong đề đưa cho solver mình (0 = như map). Thi thật máy chủ báo số đội (Mock 45–59): "
+                             "solver so lượt của riêng mình với busy × players, và auto2 chỉ HARD theo busy khi busy × players nhỏ")
     parser.add_argument("--strong-budget", type=float, default=2.0)
     parser.add_argument("--strong-jobs", type=int, default=9, help="số đội strong chạy cùng lúc (1 luồng mỗi đội)")
     parser.add_argument("--medium-seconds", type=float, default=1.0)
@@ -80,11 +83,12 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     binary = binary_for(cfg, args.bin)
+    ocfg = dict(cfg, players=args.our_players) if args.our_players > 0 else cfg  # đề như đội mình thấy
     flags = args.our_flags.split() + list(DEFAULT_FLAGS) if args.our_flags else list(DEFAULT_FLAGS)
     flags = flags + ["--seed", str(args.seed)]
 
     our_kinds = ([int(k) for k in args.our_kinds.split(",")] if args.our_kinds
-                 else pick_kinds(cfg, 15.0, work / "pick", binary=args.bin, threads=args.our_threads)
+                 else pick_kinds(ocfg, 15.0, work / "pick", binary=args.bin, threads=args.our_threads)
                  or [0] * (cars - 1) + [1])
     teams = {"ours": ("ours", our_kinds)}
     n_strong = min(args.strong, args.teams - 1)
@@ -95,7 +99,7 @@ def main():
         layout[rng.randrange(cars)] = 1
         teams[f"{kind}{i:02d}"] = (kind, layout)
 
-    mode = prepare(cfg, our_kinds, work / "ours", binary=args.bin, auto=auto_of(flags))
+    mode = prepare(ocfg, our_kinds, work / "ours", binary=args.bin, auto=auto_of(flags))
     if args.pair_from and Path(args.pair_from).is_dir():
         for frame in Path(args.pair_from).glob("pair_*.txt"):
             shutil.copy(frame, work / "ours" / frame.name)
@@ -111,7 +115,7 @@ def main():
           f"chế độ {mode}, đội hình mình {our_kinds}, ngân sách mình {our_budget[0]} s, peer {args.peer_runs}", flush=True)
 
     states = {name: State.initial(board, layout) for name, (kind, layout) in teams.items()}
-    peer_problem = write_problem(cfg, work / "ours" / "peer") if args.peer_runs else None
+    peer_problem = write_problem(ocfg, work / "ours" / "peer") if args.peer_runs else None
     ours_daily, started = [], time.time()
     with ProcessPoolExecutor(args.workers) as pool:
         for day, steps in enumerate(board.day_steps):
@@ -132,7 +136,7 @@ def main():
             for n, actions in zip(jobs, pool.map(python_plan, jobs.values())):
                 orders[n] = actions
             # 3) đội mình (một mình trên máy, như máy A), rồi máy B nếu có
-            session = CppSession(cfg, board, states["ours"], our_budget[day], work / "ours", binary=args.bin,
+            session = CppSession(ocfg, board, states["ours"], our_budget[day], work / "ours", binary=args.bin,
                                  threads=args.our_threads, flags=flags, peer_dir=(work / "ours") if args.peer_runs else None)
             actions = session.result()
             if args.peer_runs:
