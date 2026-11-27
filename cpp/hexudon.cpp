@@ -526,7 +526,8 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
 static double g_rescueFrac = 1.0;
 static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setupCommon)
 // --solo-hard 1 (mặc định 0): đề HARD (đặt trước đường) dự đoán tắc như chơi một mình (PLAYERS = 1, bỏ OTHER) dù đề
-// báo players = số đội; phân loại khó/dễ vẫn theo players của đề. contest_sim 30 đội, map HARD có khung (q1/q4) seed
+// báo players = số đội; phân loại khó/dễ vẫn theo players của đề. 2 = chỉ đề HARD có cặp ngày ngắn liền nhau (cần
+// khung); q3 (HARD, một ngày ngắn lẻ) players 30 giữ D mà hơn Q 13–14. contest_sim 30 đội, map HARD có khung (q1/q4) seed
 // 3/4: players 1 hơn D 3/4 cặp (+1), players 30 hơn Q; đề dễ players 30 hơn Q rõ, D bằng.
 static int g_soloHard = 0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
@@ -1572,7 +1573,9 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         opt.horizon = 2;
         fprintf(stderr, "  auto: HARD (%s khung cặp ngày)\n", frames.empty() ? "không" : "có");
     }
-    if (g_soloHard && opt.reserve && PLAYERS > 1) {
+    bool shortPair = false;  // có ≥ 2 ngày ngắn liền nhau (từ ngày 2), như lệnh pairs: đề cần khung cặp ngày
+    for (int d = 1; d + 1 < D; d++) if (isShort(d, opt) && isShort(d + 1, opt)) shortPair = true;
+    if ((g_soloHard == 1 || (g_soloHard == 2 && shortPair)) && opt.reserve && PLAYERS > 1) {
         // estimateOthers đã chạy trước setupCommon: xoá OTHER để statusFrom chỉ tính lượt của mình so với busy × 1.
         fprintf(stderr, "  solo-hard: players %d -> 1 cho dự đoán tắc\n", PLAYERS);
         PLAYERS = 1;
