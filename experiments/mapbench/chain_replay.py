@@ -60,7 +60,7 @@ def run_question(question, args, flags):
     rows = []
     for t in starts:
         last = t + args.chain - 1
-        if last > days or (t > 1 and t - 1 not in snap) or last not in snap:
+        if last > days or (t > 1 and t - 1 not in snap) or (t > 1 and last not in snap):
             continue
         if t == 1:
             state = State.initial(board, kinds)
@@ -91,12 +91,13 @@ def run_question(question, args, flags):
             ours += gained
             state = result.state
             ends.append([[a.pos, a.fuel] for a in state.agents])
-        theirs = snap[last][3] - before
+        theirs = snap[last][3] - before if last in snap else 0  # ngày 1: ảnh chụp đội kia có thể thiếu
         their_ends = [[[c, f] for c, f in zip(snap[d][0], snap[d][1])] for d in range(t, last + 1) if d in snap]
         their_start = [[c, f] for c, f in zip(snap[t - 1][0], snap[t - 1][1])] if t > 1 else None
         rows.append({"question": question, "start": t, "ours": ours, "theirs": theirs, "per_day": per_day,
                      "start_cells": their_start, "ends": ends, "their_ends": their_ends})
-        print(f"{question} t={t} ({args.chain} ngày): mình {ours} / đội {args.team} {theirs} ({ours - theirs:+d}) "
+        print(f"{question} t={t} ({args.chain} ngày) kinds {''.join(map(str, kinds))}: mình {ours} / đội {args.team} "
+              f"{theirs} ({ours - theirs:+d}) "
               f"{per_day}", flush=True)
     print(f"{question} [{mode}] tổng: mình {sum(r['ours'] for r in rows)} / họ {sum(r['theirs'] for r in rows)}",
           flush=True)
