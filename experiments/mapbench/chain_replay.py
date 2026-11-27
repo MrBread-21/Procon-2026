@@ -54,6 +54,9 @@ def run_question(question, args, flags):
     shutil.rmtree(base, ignore_errors=True)
     mode = prepare(cfg, kinds, base / "prep", binary=args.bin, auto=auto_of(flags))
     starts = [int(s) for s in args.starts.split(",")] if args.starts else range(1, days - args.chain + 2)
+    if args.short_next:  # chỉ các ngày t mà ngày t+1 ngắn (< frac × số bước trung bình)
+        mean = sum(board.day_steps) / days
+        starts = [t for t in starts if t < days and board.day_steps[t] < args.short_next * mean]
     rows = []
     for t in starts:
         last = t + args.chain - 1
@@ -106,6 +109,8 @@ def main():
     parser.add_argument("--extra", default="", help="cờ day đứng trước DEFAULT_FLAGS (ghi đè), vd \"--rdepth 3\"")
     parser.add_argument("--starts", default="", help="chỉ các ngày bắt đầu này, vd 1,5")
     parser.add_argument("--kinds", default="", help="đội hình 0 = tuần tra, 1 = tiếp tế (chỉ dùng với ngày bắt đầu 1)")
+    parser.add_argument("--short-next", type=float, default=0.0,
+                        help="> 0: chỉ ngày bắt đầu t mà ngày t+1 ngắn hơn frac × số bước trung bình (vd 0.6)")
     parser.add_argument("--bin", default=str(ROOT / "cpp/hexudon.exe"))
     parser.add_argument("--tag", default="base")
     args = parser.parse_args()
