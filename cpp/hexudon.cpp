@@ -525,6 +525,10 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
 // Chỉ áp trên đề dễ (--auto 2 chọn easy): mọi số đo là 8 Mock (đều dễ); đề khó giữ ngưỡng đủ để không mất D.
 static double g_rescueFrac = 1.0;
 static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setupCommon)
+// --solo-hard 1 (mặc định 0): đề HARD (đặt trước đường) dự đoán tắc như chơi một mình (PLAYERS = 1, bỏ OTHER) dù đề
+// báo players = số đội; phân loại khó/dễ vẫn theo players của đề. contest_sim 30 đội, map HARD có khung (q1/q4) seed
+// 3/4: players 1 hơn D 3/4 cặp (+1), players 30 hơn Q; đề dễ players 30 hơn Q rõ, D bằng.
+static int g_soloHard = 0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -1568,6 +1572,12 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         opt.horizon = 2;
         fprintf(stderr, "  auto: HARD (%s khung cặp ngày)\n", frames.empty() ? "không" : "có");
     }
+    if (g_soloHard && opt.reserve && PLAYERS > 1) {
+        // estimateOthers đã chạy trước setupCommon: xoá OTHER để statusFrom chỉ tính lượt của mình so với busy × 1.
+        fprintf(stderr, "  solo-hard: players %d -> 1 cho dự đoán tắc\n", PLAYERS);
+        PLAYERS = 1;
+        OTHER.clear();
+    }
     if (opt.reserve) {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
         vector<vector<uint8_t>> R(D);  // ô đường đặt trước cho ngày ngắn d
@@ -2046,6 +2056,7 @@ int main(int argc, char** argv) {
     g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
     g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.6"));
     g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
+    g_soloHard = stoi(arg(argc, argv, "--solo-hard", "0"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
     opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
     opt.pairFile = arg(argc, argv, "--pair", "");
