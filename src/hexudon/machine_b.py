@@ -271,7 +271,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
     secs = config.get("daySeconds") or [30] * days
     problem = write_problem(config, folder)
     binary = binary_for(config, args.bin)
-    flags = list(DEFAULT_FLAGS) + ["--seed", str(args.seed)]
+    flags = (args.flags.split() if args.flags else list(DEFAULT_FLAGS)) + ["--seed", str(args.seed)]
     day, idle = 0, time.monotonic()
     while day < days and not STOP.is_set():
         # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua
@@ -359,6 +359,8 @@ def main():
     parser.add_argument("--easy-seconds", type=float, default=6.0,
                         help="Đề dễ (cache.bin.mode của máy A = easy): dừng kịp trước khi máy A chốt bài sau ngần ấy "
                              "giây (bằng --cpp-easy-seconds của client); 0 = luôn chạy tới sát hạn ngày")
+    parser.add_argument("--flags", default="",
+                        help="Cờ solver day cho portfolio (rỗng = DEFAULT_FLAGS); phải giống --cpp-flags của máy A")
     parser.add_argument("--short-seconds", type=float, default=0.0,
                         help="Đề dễ: ngày ngay trước ngày ngắn máy A chạy chừng này giây (bằng --cpp-short-seconds "
                              "của client); 0 = tắt")

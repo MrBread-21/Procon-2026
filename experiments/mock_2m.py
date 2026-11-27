@@ -7,6 +7,8 @@
 - Máy B (chỉ GET, không nộp) chạy trước máy A, ghi bài vào thư mục cpp của vòng; xong vòng thì dừng B.
 - --b-threads 0: chỉ máy A (một máy, --single-machine).
 - Chỉ một client nộp cho mỗi câu; không reset gì (Mock tự reset).
+- --b-ssh dev@judge-node: máy B ở máy khác (không mount được share): chạy machine_b ở đó qua ssh (repo ~/BTL_TTUD),
+  file qua experiments/lan/ssh_relay.py. --a-bin/--a-flags/--a-short và --b-bin/--b-flags/--b-short để thử biến thể.
 """
 import argparse
 from datetime import datetime
@@ -51,6 +53,14 @@ def main():
     parser.add_argument("--min-select", type=float, default=22.0)
     parser.add_argument("--a-threads", type=int, default=4)
     parser.add_argument("--b-threads", type=int, default=4, help="0 = chỉ máy A")
+    parser.add_argument("--b-ssh", help="máy B ở xa, vd dev@judge-node (machine_b chạy ở đó, file qua ssh_relay)")
+    parser.add_argument("--a-bin", default="")
+    parser.add_argument("--a-flags", default="", help="--cpp-flags của máy A (rỗng = mặc định)")
+    parser.add_argument("--a-short", type=float, default=0.0, help="--cpp-short-seconds của máy A")
+    parser.add_argument("--b-bin", default="", help="--bin của machine_b (đường dẫn trên máy B)")
+    parser.add_argument("--b-flags", default="", help="--flags của machine_b (nên giống --a-flags)")
+    parser.add_argument("--b-short", type=float, default=0.0, help="--short-seconds của machine_b")
+    parser.add_argument("--tag", default="", help="nhãn ghi vào rankings")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
     match = next(m for m in list_matches(api) if m["id"] == args.match)
@@ -89,19 +99,36 @@ def main():
         stamp = datetime.now().strftime("%m%d_%H%M%S")
         run = OUT / f"{stamp}_{name}"
         started = time.time()
-        say(f"-- {datetime.now():%H:%M:%S} vào {name}")
-        peer = None
-        if args.b_threads:
+        say(f"-- {datetime.now():%H:%M:%S} vào {name}{' [' + args.tag + ']' if args.tag else ''}")
+        peer, relay, runname = None, None, f"m2m_{stamp}_{name}"
+        b_extra = ((["--bin", args.b_bin] if args.b_bin else []) + (["--flags", args.b_flags] if args.b_flags else [])
+                   + (["--short-seconds", str(args.b_short)] if args.b_short else []))
+        if args.b_threads and args.b_ssh:
+            (run / "cpp").mkdir(parents=True, exist_ok=True)
+            relay = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "experiments/lan/ssh_relay.py"), "local",
+                                      str(run / "cpp"), args.b_ssh, f"live/{runname}/cpp"], cwd=ROOT,
+                                     stdout=(run / "relay.log").open("w", encoding="utf-8"), stderr=subprocess.STDOUT)
+            time.sleep(2)
+            quoted = " ".join(f"'{x}'" if " " in x else x for x in b_extra)
+            remote = (f"cd ~/BTL_TTUD && (PYTHONPATH=src nohup nice -n 5 python3 -X utf8 -m hexudon.machine_b {gid} "
+                      f"--dest $HOME/live/{runname}/cpp --portfolio --threads {args.b_threads} "
+                      f"--work results/machine_b_{runname} {quoted} > ~/mb_{runname}.log 2>&1 < /dev/null &)")
+            subprocess.run(["ssh", "-o", "BatchMode=yes", args.b_ssh, remote], timeout=30, capture_output=True)
+        elif args.b_threads:
             (run / "cpp").mkdir(parents=True, exist_ok=True)
             env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
             peer = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "hexudon.machine_b", gid, "--dest", str(run / "cpp"),
-                                     "--portfolio", "--threads", str(args.b_threads), "--work", str(run / "machine_b")],
+                                     "--portfolio", "--threads", str(args.b_threads), "--work", str(run / "machine_b"),
+                                     *b_extra],
                                     cwd=ROOT, env=env, stdout=(run / "machine_b.log").open("w", encoding="utf-8"),
                                     stderr=subprocess.STDOUT)
         client = OUT / f"{stamp}_{name}.log"
         with client.open("w", encoding="utf-8") as client_log:
             subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", "cpp",
                             "--mode", "timed", "--cpp-threads", str(args.a_threads), "--run-dir", str(run),
+                            *(["--cpp-bin", args.a_bin] if args.a_bin else []),
+                            *(["--cpp-flags", args.a_flags] if args.a_flags else []),
+                            *(["--cpp-short-seconds", str(args.a_short)] if args.a_short else []),
                             *(["--peer-dir"] if args.b_threads else ["--single-machine"])],
                            cwd=ROOT, stdout=client_log, stderr=subprocess.STDOUT)
         if peer is not None:  # dừng cả cây tiến trình máy B (pair_study / day con có thể còn chạy)
@@ -110,6 +137,14 @@ def main():
             else:
                 peer.kill()
             peer.wait()
+        if relay is not None:
+            subprocess.run(["ssh", "-o", "BatchMode=yes", args.b_ssh, f"pkill -f '[h]exudon.machine_b {gid}'"],
+                           timeout=30, capture_output=True)
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(relay.pid), "/T", "/F"], capture_output=True)
+            else:
+                relay.kill()
+            relay.wait()
         played[name] += 1
         rounds += 1
         try:
@@ -128,6 +163,7 @@ def main():
             f"{f'; bài máy B {b_days} ngày' if b_days is not None else ''} [{time.time() - started:.0f} s]")
         with (OUT / "rankings.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"time": stamp, "question": name, "game_id": gid, "me": me, "two_machine": bool(args.b_threads),
+                                     "b": args.b_ssh or "local", "tag": args.tag,
                                      "rows": [{"team": t, "name": names.get(t, t), **d} for t, d in rows]},
                                     ensure_ascii=False) + "\n")
 
