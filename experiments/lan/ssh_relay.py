@@ -98,7 +98,8 @@ def main():
         print(f"[relay {time.strftime('%H:%M:%S')}] {text}", flush=True)
 
     while True:
-        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=5", host,
+        cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=6",
+               "-o", "ConnectTimeout=15", host,
                f"python3 -u ~/BTL_TTUD/experiments/lan/ssh_relay.py remote {dest}"]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         log(f"nối {host}:{dest} <-> {local}")
