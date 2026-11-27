@@ -520,6 +520,11 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
     }
     return coveredB.count();
 }
+// --rescue-frac F (mặc định 1 = như cũ): phạt rescue chỉ khi xăng < F × xăng tới ô cuối xe tiếp tế. Hôm sau xe tiếp
+// tế (xăng vô hạn) cũng chạy tới gặp nên nhu cầu thật ~ nửa đường. Port từ hexudon_r (54ac144).
+// Chỉ áp trên đề dễ (--auto 2 chọn easy): mọi số đo là 8 Mock (đều dễ); đề khó giữ ngưỡng đủ để không mất D.
+static double g_rescueFrac = 1.0;
+static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setupCommon)
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -545,6 +550,7 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
         if (C.NR > 0) {
             int need = 1 << 29;
             for (int r = 0; r < C.NR; r++) need = min(need, tb.f(1, e.pNode[p], e.rNode[r]));
+            if (g_rescueFrac != 1.0 && g_easyMode) need = (int)ceil(need * g_rescueFrac);
             if (e.pFuel[p] < need) v -= C.w.rescue;
         }
     }
@@ -1550,6 +1556,7 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         }
         fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d -> %s\n", mk, minS, (double)mk / minS,
                 BUSY * PLAYERS, hard ? "HARD" : "easy");
+        g_easyMode = !hard;
         if (hard) { opt.reserve = true; opt.horizon = 2; }
         else { opt.reserve = false; opt.horizon = 1; }
     } else if (opt.autoMode) {
@@ -2038,6 +2045,7 @@ int main(int argc, char** argv) {
     opt.rdepthShort = stoi(arg(argc, argv, "--rdepth-short", "3"));
     g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
     g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.6"));
+    g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
     opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
     opt.pairFile = arg(argc, argv, "--pair", "");
