@@ -44,10 +44,12 @@ def own_kinds(state, team):
     return kinds if kinds and all(k in (0, 1) for k in kinds) and own.get("types_selected") else None
 
 
-def seconds_until_day(state, config, day):
-    """Ước số giây tới đầu ngày `day` (0-based) theo thời gian còn lại máy chủ báo."""
+def seconds_until_day(state, config, day, per_day=None):
+    """Ước số giây tới đầu ngày `day` (0-based) theo thời gian còn lại máy chủ báo.
+
+    per_day: giây thật mỗi ngày thay cho daySeconds (Practice không có hạn: máy A sang ngày sau khi lập xong bài)."""
     current = state.get("day", -1)
-    secs = config.get("daySeconds") or [30] * len(config["daySteps"])
+    secs = per_day or config.get("daySeconds") or [30] * len(config["daySteps"])
     if current is None or current < 0:
         left = state.get("selection_deadline_in") or 0
         return left + sum(secs[:day])
@@ -124,7 +126,11 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
         out = work / name
         while True:
             state = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10)
-            budget = min(args.max_seconds, seconds_until_day(state, config, deadline) - args.margin)
+            per_day = None
+            if args.practice:  # máy A lập bài ~(daySeconds - 4) s rồi sang ngày ngay, +1 s gửi/nhận
+                secs = config.get("daySeconds") or [30] * len(config["daySteps"])
+                per_day = [(args.practice_seconds or s - 4.0) + 1.0 for s in secs]
+            budget = min(args.max_seconds, seconds_until_day(state, config, deadline, per_day) - args.margin)
             if budget < 60:
                 log(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; bỏ qua.")
                 break
@@ -355,6 +361,9 @@ def main():
     parser.add_argument("--practice", action="store_true",
                         help="Practice (không tính giờ, máy chủ báo hạn ngày 0): lập bài theo daySeconds của config, "
                              "không tính khung cặp ngày (máy A --single-machine tự tính trước ngày 1)")
+    parser.add_argument("--practice-pairs", action="store_true",
+                        help="Practice: vẫn tính khung cặp ngày ngắn trong lúc trận chạy như khi thi (máy A không "
+                             "--single-machine); mặc định Practice để máy A tính khung trước ngày 1")
     parser.add_argument("--practice-seconds", type=float, default=0.0,
                         help="Practice: giây mỗi ngày bằng --seconds của máy A (vd. 60); 0 = daySeconds của config")
     args = parser.parse_args()
@@ -401,7 +410,8 @@ def run(api, args):
     # Bắt đầu ngay với đội hình giả 1 xe tiếp tế (P = số xe - 1, pick gần như luôn chọn vậy), không đợi A
     # chọn xe: thêm ~30 s cho pair_study. Khi biết đội hình thật mà P khác thì chạy lại với P đúng.
     guess = [1] + [0] * (cars - 1) if cars > 1 else [0]
-    pairs = [] if args.practice else short_pairs(config, guess, work, binary=args.bin)
+    pairs = ([] if args.practice and not args.practice_pairs
+             else short_pairs(config, guess, work, binary=args.bin))
     busy = threading.Event()
     pair_threads = max(1, args.threads - args.portfolio_threads) if args.portfolio else args.threads
     worker = None
