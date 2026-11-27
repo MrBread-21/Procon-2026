@@ -558,6 +558,10 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
     }
     return coveredB.count();
 }
+// --rescue-frac F: xe tuần tra chỉ cần đủ xăng đi F phần quãng đường tới ô cuối của xe tiếp tế (mặc định 1). Hôm sau
+// xe tiếp tế (xăng vô hạn) cũng chạy tới gặp nên nhu cầu thật ~ nửa đường; phạt đủ quãng kéo xe về đổ đầy bình ở
+// cuối ngày (chain Q03 t4: mình dồn 3 xe về xe tiếp tế cuối ngày ngắn, DAU 2 để xe ở xa với 57–81 xăng).
+static double g_rescueFrac = 1.0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -583,6 +587,7 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
         if (C.NR > 0) {
             int need = 1 << 29;
             for (int r = 0; r < C.NR; r++) need = min(need, tb.f(1, e.pNode[p], e.rNode[r]));
+            if (g_rescueFrac != 1.0) need = (int)ceil(need * g_rescueFrac);
             if (e.pFuel[p] < need) v -= C.w.rescue;
         }
     }
@@ -2835,6 +2840,7 @@ int main(int argc, char** argv) {
     g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
     g_crn = stoi(arg(argc, argv, "--crn", "0"));
     g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.85"));
+    g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
     g_fuelShort = stod(arg(argc, argv, "--fuel-short", "0"));
     g_tourLS = stoi(arg(argc, argv, "--tourls", "0"));
     Search::g_tourLen = stoi(arg(argc, argv, "--tourlen", "3"));
