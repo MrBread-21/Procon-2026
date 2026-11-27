@@ -33,7 +33,14 @@ class Mirror:
         with self.lock:
             tmp = self.folder / (name + ".relay.tmp")
             tmp.write_bytes(data)
-            os.replace(tmp, self.folder / name)
+            for attempt in range(10):  # Windows: đích đang mở để đọc (PeerWatch) thì os.replace báo Access denied
+                try:
+                    os.replace(tmp, self.folder / name)
+                    break
+                except PermissionError:
+                    if attempt == 9:
+                        raise
+                    time.sleep(0.02)
             st = (self.folder / name).stat()
             self.known[name] = (st.st_size, st.st_mtime_ns, sha)
 
