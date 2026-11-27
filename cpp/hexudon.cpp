@@ -530,6 +530,11 @@ static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setu
 // khung); q3 (HARD, một ngày ngắn lẻ) players 30 giữ D mà hơn Q 13–14. contest_sim 30 đội, map HARD có khung (q1/q4) seed
 // 3/4: players 1 hơn D 3/4 cặp (+1), players 30 hơn Q; đề dễ players 30 hơn Q rõ, D bằng.
 static int g_soloHard = 0;
+// --multi-easy N (mặc định 0 = tắt): --auto 2 xếp HARD mà đề báo players ≥ N (trận nhiều đội: lưu lượng chia cho số đội)
+// thì vẫn chơi dễ (horizon 1, không đặt trước đường). Cờ chỉ truyền cho `day`; cpp_bridge.prepare gọi `prep` chỉ với
+// --auto nên client vẫn thấy "hard" và cho đủ ngân sách (daySeconds − lề), đúng nhánh (c) "ép dễ 26 s" của contest_sim.
+// contest_sim 30 đội q1/q3/q4: (c) không kém D ở 8/8 cặp HARD (6 trộn + 2 crowd 29 strong), hơn D 4/8, hơn Q 8/8 (~+29).
+static int g_multiEasy = 0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -1562,6 +1567,10 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d -> %s\n", mk, minS, (double)mk / minS,
                 BUSY * PLAYERS, hard ? "HARD" : "easy");
         g_easyMode = !hard;
+        if (hard && g_multiEasy > 0 && PLAYERS >= g_multiEasy) {
+            hard = 0;
+            fprintf(stderr, "  multi-easy: players %d >= %d -> easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
+        }
         if (hard) { opt.reserve = true; opt.horizon = 2; }
         else { opt.reserve = false; opt.horizon = 1; }
     } else if (opt.autoMode) {
@@ -2060,6 +2069,7 @@ int main(int argc, char** argv) {
     g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.6"));
     g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
     g_soloHard = stoi(arg(argc, argv, "--solo-hard", "0"));
+    g_multiEasy = stoi(arg(argc, argv, "--multi-easy", "0"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
     opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
     opt.pairFile = arg(argc, argv, "--pair", "");
