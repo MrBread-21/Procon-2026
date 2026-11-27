@@ -349,8 +349,8 @@ def main():
                         help="Mỗi ngày lập thêm một bài bằng seed khác cho máy A chọn (máy A chạy với --peer-dir)")
     parser.add_argument("--portfolio-threads", type=int, default=None,
                         help="Luồng cho portfolio khi pair_study đang chạy (mặc định 1/3 --threads)")
-    parser.add_argument("--peer-margin", type=float, default=4.0,
-                        help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở 3 s)")
+    parser.add_argument("--peer-margin", type=float, default=3.0,
+                        help="Portfolio dừng trước hạn ngày bấy nhiêu giây (máy A dừng ở --cpp-margin = 2 s)")
     parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
     parser.add_argument("--portfolio-runs", type=int, default=None,
                         help="Số seed máy B chạy song song mỗi ngày (chia đều --threads), gửi bài tốt nhất; mặc định "

@@ -28,7 +28,7 @@ ENDPOINTS = {'practice': '/api/game/practice/actions', 'timed': '/api/game/actio
 # MIN_GAP giây, tối đa MID_SUBMITS lần (cùng bài nhanh và bài cuối: tối đa 5 lần nộp/ngày).
 CHECK_EVERY, MIN_GAP, MID_SUBMITS = 2.0, 5.0, 3
 PRACTICE_PAIR_SECONDS = 240.0  # Practice một máy (--single-machine): giây tính khung mỗi cặp ngày ngắn trước ngày 1
-CPP_MARGIN = 3.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST)
+CPP_MARGIN = 2.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST; máy chủ thi qua LAN)
 
 
 def detect_mode(requested, game_id, remote, day_info=None):
@@ -586,7 +586,7 @@ class MatchRunner:
         """
         # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
         # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST), thay vì dừng sớm reserve+1,5 s.
-        cpp_budget = max(1.0, budget + self.reserve - CPP_MARGIN)
+        cpp_budget = max(1.0, budget + self.reserve - self.cpp.get('margin', CPP_MARGIN))
         if getattr(self, 'cpp_mode', None) is None:
             # Chạy lại giữa trận (không qua cửa sổ chọn xe): lấy chế độ solver đã lưu, không thì đề dễ bị chạy đủ giờ.
             self.cpp_mode = saved_mode(self.folder/'cpp')
@@ -839,6 +839,8 @@ def main():
     parser.add_argument('--peer-dir',nargs='?',const='cpp',
                         help='Portfolio hai máy: thư mục máy B ghi bài day_XX_seedB.txt; chỉ ghi --peer-dir (không '
                              'giá trị) = thư mục cpp của trận. Máy A chọn bài tốt hơn giữa hai máy rồi nộp; B không nộp')
+    parser.add_argument('--cpp-margin',type=float,default=CPP_MARGIN,
+                        help='Giây trước hạn ngày mà solver C++ phải xong để kịp kiểm tra và nộp (mặc định 2: máy chủ qua LAN)')
     parser.add_argument('--cpp-easy-seconds',type=float,default=6.,
                         help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2, mặc định 6: Mock 8 câu tổng Q '
                              '5590 ở 6 s, nộp cuối ~5,5 s); đề khó giữ ngân sách thường để không mất D')
@@ -881,7 +883,7 @@ def main():
         parser.error('ID trận không hợp lệ; chỉ nhập ID, không nhập toàn bộ URL.')
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
-    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
+    cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'margin':args.cpp_margin,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
          'short_seconds':args.cpp_short_seconds,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
