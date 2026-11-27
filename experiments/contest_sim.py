@@ -69,6 +69,9 @@ def main():
     args = parser.parse_args()
 
     cfg = json.loads(Path(args.map).read_text(encoding="utf-8-sig"))
+    # Đề thi có players = số đội: máy chủ chia lượt xe trên ô đường cho players; solver dùng players để ước lưu
+    # lượng đội khác (estimateOthers) và dự đoán tắc ngày sau. Ngưỡng giữ nguyên, simulate_match_day lấy trung bình.
+    cfg = dict(cfg, players=args.teams)
     board = Board.from_dict(cfg)  # ngưỡng giữ nguyên: simulate_match_day chia lưu lượng cho số đội
     cars, days = len(cfg["agents"]), len(cfg["daySteps"])
     rng = random.Random(args.seed)
