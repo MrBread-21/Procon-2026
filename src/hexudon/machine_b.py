@@ -305,7 +305,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
         left = remote.get("day_deadline_in") if remote.get("day") == day else None
         if left is None or (args.practice and left <= 0):
             # Không rõ hạn (mất mạng) hoặc Practice (máy chủ báo hạn 0 vì không tính giờ): ước theo config.
-            left = secs[day] - 1.0
+            left = (args.practice_seconds if args.practice and args.practice_seconds else secs[day]) - 1.0
         budget = left - args.peer_margin - (time.monotonic() - asked)
         if args.easy_seconds and saved_mode(dest) == "easy":
             # Đề dễ: máy A chốt bài khi C++ của nó xong (~easy_seconds sau khi ghi state_XX.txt). Bài máy B phải có
@@ -355,6 +355,8 @@ def main():
     parser.add_argument("--practice", action="store_true",
                         help="Practice (không tính giờ, máy chủ báo hạn ngày 0): lập bài theo daySeconds của config, "
                              "không tính khung cặp ngày (máy A --single-machine tự tính trước ngày 1)")
+    parser.add_argument("--practice-seconds", type=float, default=0.0,
+                        help="Practice: giây mỗi ngày bằng --seconds của máy A (vd. 60); 0 = daySeconds của config")
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
