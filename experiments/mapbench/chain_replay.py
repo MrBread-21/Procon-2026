@@ -74,7 +74,7 @@ def run_question(question, args, flags):
         folder = base / f"t{t:02d}"
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copy(base / "prep" / "cache.bin", folder / "cache.bin")
-        ours, per_day = 0, []
+        ours, per_day, ends = 0, [], []
         for d in range(t, last + 1):
             session = CppSession(cfg, board, state, args.budget, folder, binary=args.bin, threads=args.threads,
                                  flags=flags)
@@ -90,8 +90,12 @@ def run_question(question, args, flags):
             per_day.append(gained)
             ours += gained
             state = result.state
+            ends.append([[a.pos, a.fuel] for a in state.agents])
         theirs = snap[last][3] - before
-        rows.append({"question": question, "start": t, "ours": ours, "theirs": theirs, "per_day": per_day})
+        their_ends = [[[c, f] for c, f in zip(snap[d][0], snap[d][1])] for d in range(t, last + 1) if d in snap]
+        their_start = [[c, f] for c, f in zip(snap[t - 1][0], snap[t - 1][1])] if t > 1 else None
+        rows.append({"question": question, "start": t, "ours": ours, "theirs": theirs, "per_day": per_day,
+                     "start_cells": their_start, "ends": ends, "their_ends": their_ends})
         print(f"{question} t={t} ({args.chain} ngày): mình {ours} / đội {args.team} {theirs} ({ours - theirs:+d}) "
               f"{per_day}", flush=True)
     print(f"{question} [{mode}] tổng: mình {sum(r['ours'] for r in rows)} / họ {sum(r['theirs'] for r in rows)}",
