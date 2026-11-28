@@ -540,6 +540,11 @@ static int g_multiEasy = 0;
 static int g_terrK = -1;
 // --vthreads V (thử nghiệm, mặc định 0 = tắt): số lượt tìm độc lập mỗi lần mở rộng, chia trên số luồng thật.
 static int g_vthreads = 0;
+// --hard-busy-max K (thử nghiệm, mặc định -1 = tắt): --auto 2 xếp HARD (theo cover) mà busy × players > K thì chơi dễ
+// (horizon 1, không đặt trước đường). Như --multi-easy, chỉ `day` thấy; prep vẫn báo hard nên client cho đủ ngân sách.
+// Lý do: mọi map HARD mà HARD giữ D solo đều busy ≤ 2 (q1/p28_1/sp1 busy 1; q4/sp0/lowfuel_1 busy 2); m28_q3 (busy 4,
+// cover 0,79) Practice thật chỉ 3–10 ô đông, 0–7 ô tắc đầu ngày 2–6 nên đặt trước đường chỉ tốn Q.
+static int g_hardBusyMax = -1;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -1582,6 +1587,11 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
             hard = 0;
             fprintf(stderr, "  multi-easy: players %d >= %d -> easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
         }
+        if (hard && g_hardBusyMax >= 0 && BUSY * PLAYERS > g_hardBusyMax) {
+            hard = 0;
+            fprintf(stderr, "  hard-busy-max: busy x players %d > %d -> easy (horizon 1, no road reservation)\n",
+                    BUSY * PLAYERS, g_hardBusyMax);
+        }
         if (hard) { opt.reserve = true; opt.horizon = 2; }
         else { opt.reserve = false; opt.horizon = 1; }
     } else if (opt.autoMode) {
@@ -2087,6 +2097,7 @@ int main(int argc, char** argv) {
     opt.banPenFar = stoi(arg(argc, argv, "--ban-pen-far", "3"));
     g_terrK = stoi(arg(argc, argv, "--terr-k", "-1"));
     g_vthreads = stoi(arg(argc, argv, "--vthreads", "0"));
+    g_hardBusyMax = stoi(arg(argc, argv, "--hard-busy-max", "-1"));
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.w.nextServ = stod(arg(argc, argv, "--w-next", "0"));
