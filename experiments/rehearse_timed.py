@@ -185,7 +185,8 @@ def main():
                                         work=str(Path(folder) / "machine_b"), poll=1.0, portfolio=True,
                                         portfolio_threads=max(2, args.machine_b_threads // 3), peer_margin=4.0,
                                         seed=2, practice=False, easy_seconds=args.cpp_easy_seconds,
-                                        portfolio_runs=args.machine_b_runs)
+                                        portfolio_runs=args.machine_b_runs, flags="", short_seconds=0.0,
+                                        practice_pairs=False, practice_seconds=0.0, pair_min_seconds=60.0)
             threading.Thread(target=machine_b.run, args=(server, b_args), daemon=True).start()
         with contextlib.redirect_stdout(log):
             try:

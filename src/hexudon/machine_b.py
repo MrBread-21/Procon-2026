@@ -310,6 +310,12 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             day += 1  # trạng thái cũ: ngày này đã qua
             continue
         left = remote.get("day_deadline_in") if remote.get("day") == day else None
+        opening = None
+        if left is None and day == 0 and remote.get("selection_deadline_in") is not None:
+            # Máy A chạy sớm ngày 1 trong cửa sổ chọn xe (ghi state_01.txt trước khi ngày mở): hạn ngày 1 = lúc
+            # đóng chọn xe + daySeconds[0]; đề dễ máy A tính tới lúc ngày mở.
+            opening = remote["selection_deadline_in"]
+            left = opening + secs[0]
         if left is None or (args.practice and left <= 0):
             # Không rõ hạn (mất mạng) hoặc Practice (máy chủ báo hạn 0 vì không tính giờ): ước theo config.
             left = (args.practice_seconds if args.practice and args.practice_seconds else secs[day]) - 1.0
@@ -318,6 +324,8 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             # Đề dễ: máy A chốt bài khi C++ của nó xong (~easy_seconds sau khi ghi state_XX.txt). Bài máy B phải có
             # trước lúc đó, không thì bị bỏ; tính từ lúc thấy file (không dùng mtime: đồng hồ hai máy có thể lệch).
             cap = easy_cap(config, day, args.easy_seconds, args.short_seconds)  # ngày trước ngày ngắn: như máy A
+            if opening is not None:
+                cap = max(cap, opening - .3)
             budget = min(budget, cap - EASY_SLACK - (time.monotonic() - seen))
         if budget < (1.0 if args.easy_seconds and saved_mode(dest) == "easy" else 2):
             log(f"Portfolio ngày {day + 1}: chỉ còn {left:.1f} s; bỏ qua.")
