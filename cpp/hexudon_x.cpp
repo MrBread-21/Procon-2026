@@ -545,6 +545,12 @@ static int g_vthreads = 0;
 // Lý do: mọi map HARD mà HARD giữ D solo đều busy ≤ 2 (q1/p28_1/sp1 busy 1; q4/sp0/lowfuel_1 busy 2); m28_q3 (busy 4,
 // cover 0,79) Practice thật chỉ 3–10 ô đông, 0–7 ô tắc đầu ngày 2–6 nên đặt trước đường chỉ tốn Q.
 static int g_hardBusyMax = -1;
+// --chain 1 (thử nghiệm, mặc định 0 = tắt): carry/warm mang CẢ chuỗi kế hoạch ngày d+1..d+L của nút beam tốt nhất
+// (trước: chỉ ngày d+1 cùng đuôi horizon của nó). Hôm sau, khi trạng thái khớp dự đoán, thêm một ứng viên "nguyên văn"
+// (chạy đúng kế hoạch carry, không tìm) ở gốc và ở mỗi tầng beam, và luôn giữ một nút thuộc chuỗi này trong beam:
+// D mà hôm qua đã thấy không thể tụt chỉ vì lần tìm hôm nay không gặp lại. Lý do: Practice Q4 lượt 0518 ngày 2 thấy
+// chuỗi 128 (ngày 3–5 đủ 32), ngày 3 cả hai máy chỉ còn 127 (ngày 5 mất 1); Q1 lượt 0518 ngày 6 (92 -> 91).
+static int g_chain = 0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -1034,6 +1040,8 @@ struct MState {
     double key = 0;
     uint64_t sig = 0;
     int predNext = -1;
+    bool chain = false;  // --chain: carry là chuỗi kế hoạch nguyên văn (từ beam hôm trước), dùng được làm ứng viên
+    bool chainLine = false;  // --chain: trạng thái này nằm trên chuỗi hôm trước (ứng viên nguyên văn hoặc trùng nó)
 };
 
 struct Common {
@@ -1264,7 +1272,8 @@ static bool nextIsShort(int d, double frac) {
     double mean = 0; for (int x : daySteps) mean += x; mean /= D;
     return daySteps[d + 1] < frac * mean;
 }
-static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt) {
+static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt,
+                                  bool verbatim = false) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
     int NP = cm.NP, NR = cm.NR;
     vector<MState> children;
@@ -1406,18 +1415,46 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
             }
         }
     }
+    // --chain: ứng viên nguyên văn = đúng chuỗi carry (không tìm), đánh giá như các lượt tìm để key so được
+    Search* V = nullptr;
+    if (verbatim && g_chain && ms.chain && !ms.carry.empty()) {
+        V = new Search(C, s0, opt.seed * 1000003ULL + d * 7919ULL + salt * 15485863ULL + 424243ULL);
+        DayPlan empty;
+        empty.R.assign(C.NP, {});
+        empty.Q.assign(C.NR, {});
+        V->plan.assign(C.Hh, empty);
+        V->cache.resize(C.Hh);
+        V->evalFrom(0);
+        for (int h = 0; h < C.Hh; h++) {
+            if (h < (int)ms.carry.size()) V->plan[h] = ms.carry[h];
+            else V->initDay(h);
+            V->evalFrom(h);
+        }
+    }
     vector<uint64_t> seen;
-    for (Search* F : finals) {
-        if ((int)children.size() >= M) break;
+    vector<Search*> order(finals.begin(), finals.end());
+    if (V) order.push_back(V);
+    for (Search* F : order) {
+        bool isV = (F == V);
+        if ((int)children.size() >= M && !isV) continue;
         auto cmds = expandDay(C, F->plan[0], s0, pIds, rIds);
         SimOut so = simDay(ms.ag, cmds, st, daySteps[d]);
-        if (!so.ok) { fprintf(stderr, "  [warn] day %d candidate invalid: %s\n", d + 1, so.err.c_str()); continue; }
+        if (!so.ok) { fprintf(stderr, "  [warn] day %d candidate%s invalid: %s\n", d + 1, isV ? " (chain)" : "", so.err.c_str()); continue; }
         uint64_t sg = 1469598103934665603ULL;
         for (auto& a2 : so.end) { sg = (sg ^ (uint64_t)a2.pos) * 1099511628211ULL; sg = (sg ^ (uint64_t)a2.fuel) * 1099511628211ULL; }
         sg ^= ((uint64_t)so.servings << 40) ^ (so.brandMask.hash() << 7);
-        if (find(seen.begin(), seen.end(), sg) != seen.end()) continue;
+        auto dup = find(seen.begin(), seen.end(), sg);
+        if (dup != seen.end()) {
+            if (isV) {  // lượt tìm đã ra đúng trạng thái cuối ngày của chuỗi: nút đó mang tiếp chuỗi
+                MState& c0 = children[dup - seen.begin()];
+                if (ms.carry.size() > 1) { c0.carry.assign(ms.carry.begin() + 1, ms.carry.end()); c0.chain = true; }
+                c0.chainLine = true;
+            }
+            continue;
+        }
         seen.push_back(sg);
         MState ch = ms;
+        ch.chain = false; ch.chainLine = false;
         ch.stOverride.clear();
         int b = so.brandMask.count();
         ch.dayB.push_back(b); ch.dayS.push_back(so.servings);
@@ -1431,9 +1468,14 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
         ch.key = 3000.0 * ch.matchB.count() + 1000.0 * ch.Dsum + ch.Qsum + (F->total - F->cache[0].val);
         ch.sig = sg;
         ch.predNext = C.Hh > 1 ? F->cache[1].brands : -1;
+        if (isV) {  // chuỗi còn ngày sau: mang tiếp nguyên văn; hết chuỗi: giữ đuôi horizon của V như lượt tìm
+            if (ms.carry.size() > 1) { ch.carry.assign(ms.carry.begin() + 1, ms.carry.end()); ch.chain = true; }
+            ch.chainLine = true;
+        }
         children.push_back(std::move(ch));
     }
     for (auto p : finals) delete p;
+    delete V;
     return children;
 }
 
@@ -1696,7 +1738,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     double p1ms = L == 0 ? budget - 300.0 - elapsed() : budget * opt.p1;
     vector<MState> roots;
     if (g_hShort == 3 && L > 0 && opt.horizon < 2 && nextIsShort(d, g_hFrac)) {
-        roots = expandState(cm, root, d, opt, p1ms * 0.5, opt.rcands, 0);
+        roots = expandState(cm, root, d, opt, p1ms * 0.5, opt.rcands, 0, true);
         RunOpt o2 = opt; o2.horizon = 2;
         auto more = expandState(cm, root, d, o2, p1ms * 0.5, opt.rcands, 300);
         for (auto& m : more) {
@@ -1704,7 +1746,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
             for (auto& r : roots) if (r.sig == m.sig) dup = true;
             if (!dup) roots.push_back(std::move(m));
         }
-    } else roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0);
+    } else roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0, true);
     for (auto& q : quick) roots.push_back(std::move(q));  // ngày cuối: bài nhanh cũng là một ứng viên
     if (roots.empty()) { okOut = false; return root; }
     if (g_anytime && L > 0) {
@@ -1749,12 +1791,14 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         }
     }
     DayPlan nextWarm; vector<DayPlan> nextCarry; bool haveNext = false;
+    vector<DayPlan> bestPath;  // --chain: kế hoạch ngày d+1..d+lv của nút beam tốt nhất (+ đuôi carry của nó)
     if (L > 0 && roots.size() > 1 && !single) {
-        struct Node { MState st; int root; int d1; };
+        struct Node { MState st; int root; int d1; vector<DayPlan> path; };
         vector<Node> nodes;
         vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
-        for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1});
-        int expansions = roots.size() + max(0, L - 1) * opt.rbeam;
+        for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1, {}});
+        int expansions = roots.size() + max(0, L - 1) * (opt.rbeam + (g_chain ? 1 : 0));
+        int keptChain = 0;
         for (int lv = 1; lv <= L; lv++) {
             vector<Node> next;
             for (size_t ni = 0; ni < nodes.size(); ni++) {
@@ -1763,32 +1807,59 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
                 if (per < 50) break;
                 expansions--;
                 double t0 = elapsed();
-                auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni);
+                auto ch = expandState(cm, nodes[ni].st, d + lv, opt, per, opt.rkeep, 1000 + lv * 97 + ni, true);
                 ovh = max(ovh, elapsed() - t0 - per);
                 for (auto& c : ch) {
                     int d1 = nodes[ni].d1;
                     if (lv == 1) { d1plans.push_back({c.lastPlan, c.carry}); d1 = d1plans.size() - 1; }
-                    next.push_back({std::move(c), nodes[ni].root, d1});
+                    vector<DayPlan> path;
+                    if (g_chain) { path = nodes[ni].path; path.push_back(c.lastPlan); }
+                    next.push_back({std::move(c), nodes[ni].root, d1, std::move(path)});
                 }
             }
             if (next.empty()) break;
+            // nút thuộc chuỗi hôm qua (chainLine) có thể kém Q ở tầng này mà hơn D ở tầng sau: luôn giữ một nút như vậy
             sort(next.begin(), next.end(), [](const Node& x, const Node& y) { return x.st.key > y.st.key; });
-            if ((int)next.size() > opt.rbeam) next.resize(opt.rbeam);
+            if ((int)next.size() > opt.rbeam) {
+                int keepX = -1;
+                if (g_chain) {
+                    bool in = false;
+                    for (int i = 0; i < opt.rbeam; i++) if (next[i].st.chainLine) in = true;
+                    if (!in) for (int i = opt.rbeam; i < (int)next.size() && keepX < 0; i++) if (next[i].st.chainLine) keepX = i;
+                }
+                if (keepX >= 0) { swap(next[opt.rbeam], next[keepX]); next.resize(opt.rbeam + 1); keptChain++; }
+                else next.resize(opt.rbeam);
+            }
             nodes = std::move(next);
             g_lookL = lv;
             info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
         }
+        if (g_chain) {
+            int lineD = -1;
+            for (auto& n : nodes) if (n.st.chainLine) lineD = max(lineD, n.st.Dsum);
+            info += " chain" + (lineD >= 0 ? ":" + to_string(lineD) : string(":-")) + (keptChain ? "+" + to_string(keptChain) : "");
+        }
         bestRoot = nodes[0].root;
         if (g_lookL > 0) { g_lookD = nodes[0].st.Dsum - root.Dsum; g_lookQ = nodes[0].st.Qsum - root.Qsum; }
         if (nodes[0].d1 >= 0) { nextWarm = d1plans[nodes[0].d1].first; nextCarry = d1plans[nodes[0].d1].second; haveNext = true; }
+        if (g_chain && !nodes[0].path.empty()) {
+            bestPath = nodes[0].path;
+            for (auto& x : nodes[0].st.carry) bestPath.push_back(x);
+            if (bestPath.size() > 6) bestPath.resize(6);
+        }
     }
     MState chosen = std::move(roots[bestRoot]);
     if (g_lookL == 0) { g_lookD = chosen.Dsum - root.Dsum; g_lookQ = chosen.Qsum - root.Qsum; }
-    if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
+    chosen.chainLine = false;
+    if (!bestPath.empty() && opt.reuse) {  // --chain: cả chuỗi của nút beam tốt nhất làm carry/warm cho hôm sau
+        chosen.carry = bestPath;
+        chosen.chain = true;
+    } else if (haveNext && opt.reuse) {  // kế hoạch ngày d+1 từ beam làm warm start cho hôm sau
         chosen.carry.clear();
         chosen.carry.push_back(nextWarm);
         for (auto& x : nextCarry) chosen.carry.push_back(x);
-    }
+        chosen.chain = false;
+    } else chosen.chain = false;
     if (opt.verbose) {
         fprintf(stderr, "  [%.1fs/%.0fs] day %d S=%3d brands %2d serv %3d  cum %d/%d  root %d/%zu%s fuel:", elapsed() / 1000, budget / 1000, d + 1, daySteps[d],
                 chosen.dayB.back(), chosen.dayS.back(), chosen.Dsum, chosen.Qsum, bestRoot, roots.size(), info.c_str());
@@ -2098,6 +2169,7 @@ int main(int argc, char** argv) {
     g_terrK = stoi(arg(argc, argv, "--terr-k", "-1"));
     g_vthreads = stoi(arg(argc, argv, "--vthreads", "0"));
     g_hardBusyMax = stoi(arg(argc, argv, "--hard-busy-max", "-1"));
+    g_chain = stoi(arg(argc, argv, "--chain", "0"));
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
     opt.w.nextServ = stod(arg(argc, argv, "--w-next", "0"));
@@ -2193,6 +2265,7 @@ int main(int argc, char** argv) {
             if (it != brandIds.end() && *it == b) root.matchB.set(it - brandIds.begin());
         }
         bool warm = loadWarm(warmFile, d, root, cm);
+        root.chain = warm && g_chain && !root.carry.empty();
         double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
         double planMs = max(300.0, budgetMs - used - 400.0);
         fprintf(stderr, "day %d: setup %.0f ms, plan %.0f ms, warm %d, others %s\n", d + 1, used, planMs, (int)warm, OTHER.empty() ? "no" : "est");
