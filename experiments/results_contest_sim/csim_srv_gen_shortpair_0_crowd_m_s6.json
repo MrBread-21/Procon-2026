@@ -1,0 +1,286 @@
+{
+ "args": {
+  "map": "experiments/mapbench/maps_hard6/gen_shortpair_0.json",
+  "teams": 30,
+  "strong": 29,
+  "medium": 0,
+  "our_budget": "auto",
+  "our_threads": 3,
+  "our_flags": "--multi-easy 5",
+  "our_kinds": "0,0,0,1,0",
+  "peer_runs": 0,
+  "peer_threads": 5,
+  "pair_from": "experiments/mapbench/work/hd_1m_s3/gen_shortpair_0",
+  "our_players": 0,
+  "strong_budget": 3.0,
+  "strong_jobs": 3,
+  "medium_seconds": 1.0,
+  "workers": 2,
+  "seed": 6,
+  "bin": "cpp/hexudon_me.exe",
+  "tag": "csim_srv_gen_shortpair_0_crowd_m_s6"
+ },
+ "mode": "hard",
+ "our_kinds": [
+  0,
+  0,
+  0,
+  1,
+  0
+ ],
+ "our_daily": [
+  [
+   32,
+   50
+  ],
+  [
+   32,
+   50
+  ],
+  [
+   32,
+   41
+  ],
+  [
+   32,
+   45
+  ],
+  [
+   32,
+   48
+  ],
+  [
+   32,
+   50
+  ],
+  [
+   29,
+   31
+  ],
+  [
+   32,
+   34
+  ],
+  [
+   31,
+   35
+  ],
+  [
+   32,
+   65
+  ]
+ ],
+ "rank": 1,
+ "table": [
+  {
+   "team": "ours",
+   "kind": "ours",
+   "U": 32,
+   "D": 316,
+   "Q": 449
+  },
+  {
+   "team": "strong01",
+   "kind": "strong",
+   "U": 32,
+   "D": 310,
+   "Q": 383
+  },
+  {
+   "team": "strong16",
+   "kind": "strong",
+   "U": 32,
+   "D": 309,
+   "Q": 399
+  },
+  {
+   "team": "strong11",
+   "kind": "strong",
+   "U": 32,
+   "D": 309,
+   "Q": 394
+  },
+  {
+   "team": "strong05",
+   "kind": "strong",
+   "U": 32,
+   "D": 309,
+   "Q": 388
+  },
+  {
+   "team": "strong25",
+   "kind": "strong",
+   "U": 32,
+   "D": 309,
+   "Q": 384
+  },
+  {
+   "team": "strong22",
+   "kind": "strong",
+   "U": 32,
+   "D": 308,
+   "Q": 399
+  },
+  {
+   "team": "strong12",
+   "kind": "strong",
+   "U": 32,
+   "D": 307,
+   "Q": 401
+  },
+  {
+   "team": "strong08",
+   "kind": "strong",
+   "U": 32,
+   "D": 307,
+   "Q": 393
+  },
+  {
+   "team": "strong03",
+   "kind": "strong",
+   "U": 32,
+   "D": 307,
+   "Q": 386
+  },
+  {
+   "team": "strong09",
+   "kind": "strong",
+   "U": 32,
+   "D": 307,
+   "Q": 378
+  },
+  {
+   "team": "strong18",
+   "kind": "strong",
+   "U": 32,
+   "D": 306,
+   "Q": 391
+  },
+  {
+   "team": "strong27",
+   "kind": "strong",
+   "U": 32,
+   "D": 306,
+   "Q": 384
+  },
+  {
+   "team": "strong26",
+   "kind": "strong",
+   "U": 32,
+   "D": 306,
+   "Q": 378
+  },
+  {
+   "team": "strong04",
+   "kind": "strong",
+   "U": 32,
+   "D": 306,
+   "Q": 377
+  },
+  {
+   "team": "strong24",
+   "kind": "strong",
+   "U": 32,
+   "D": 305,
+   "Q": 380
+  },
+  {
+   "team": "strong20",
+   "kind": "strong",
+   "U": 32,
+   "D": 305,
+   "Q": 377
+  },
+  {
+   "team": "strong00",
+   "kind": "strong",
+   "U": 32,
+   "D": 305,
+   "Q": 362
+  },
+  {
+   "team": "strong10",
+   "kind": "strong",
+   "U": 32,
+   "D": 303,
+   "Q": 399
+  },
+  {
+   "team": "strong14",
+   "kind": "strong",
+   "U": 32,
+   "D": 303,
+   "Q": 392
+  },
+  {
+   "team": "strong21",
+   "kind": "strong",
+   "U": 32,
+   "D": 303,
+   "Q": 390
+  },
+  {
+   "team": "strong06",
+   "kind": "strong",
+   "U": 32,
+   "D": 303,
+   "Q": 374
+  },
+  {
+   "team": "strong23",
+   "kind": "strong",
+   "U": 32,
+   "D": 302,
+   "Q": 369
+  },
+  {
+   "team": "strong15",
+   "kind": "strong",
+   "U": 32,
+   "D": 301,
+   "Q": 388
+  },
+  {
+   "team": "strong28",
+   "kind": "strong",
+   "U": 32,
+   "D": 299,
+   "Q": 370
+  },
+  {
+   "team": "strong07",
+   "kind": "strong",
+   "U": 32,
+   "D": 297,
+   "Q": 368
+  },
+  {
+   "team": "strong17",
+   "kind": "strong",
+   "U": 32,
+   "D": 297,
+   "Q": 359
+  },
+  {
+   "team": "strong02",
+   "kind": "strong",
+   "U": 32,
+   "D": 296,
+   "Q": 360
+  },
+  {
+   "team": "strong13",
+   "kind": "strong",
+   "U": 32,
+   "D": 293,
+   "Q": 381
+  },
+  {
+   "team": "strong19",
+   "kind": "strong",
+   "U": 32,
+   "D": 287,
+   "Q": 338
+  }
+ ]
+}
