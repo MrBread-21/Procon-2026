@@ -61,6 +61,7 @@ def log(message):
     print(message, flush=True)
 
 
+STARTED = time.monotonic()  # lúc tiến trình máy B khởi động (Practice --practice-lead đếm từ đây)
 STOP = threading.Event()  # máy B dừng hẳn (tập dượt: giả lập máy B chết giữa trận, HEXUDON_B_DIE_AT giây)
 
 
@@ -131,6 +132,12 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
             if args.practice:  # máy A lập bài ~(daySeconds - 4) s rồi sang ngày ngay, +1 s gửi/nhận
                 secs = config.get("daySeconds") or [30] * len(config["daySteps"])
                 per_day = [(args.practice_seconds or s - 4.0) + 1.0 for s in secs]
+                lead = getattr(args, "practice_lead", 0.0)
+                if lead and (state.get("day") is None or state.get("day", -1) < 0):
+                    # Máy A (--practice-selection) giữ cửa sổ chọn xe `lead` giây như khi thi, tính từ lúc khởi
+                    # động (máy B khởi động trước A ~1 s nên ước này hơi thiếu, an toàn).
+                    left = max(state.get("selection_deadline_in") or 0, lead - (time.monotonic() - STARTED))
+                    state = dict(state, selection_deadline_in=left)
             budget = min(args.max_seconds, seconds_until_day(state, config, deadline, per_day) - args.margin)
             if budget < getattr(args, "pair_min_seconds", 60.0):  # rehearse_timed tự dựng args, không có cờ này
                 log(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; bỏ qua.")
@@ -381,6 +388,9 @@ def main():
                              "--single-machine); mặc định Practice để máy A tính khung trước ngày 1")
     parser.add_argument("--practice-seconds", type=float, default=0.0,
                         help="Practice: giây mỗi ngày bằng --seconds của máy A (vd. 60); 0 = daySeconds của config")
+    parser.add_argument("--practice-lead", type=float, default=0.0,
+                        help="Practice: máy A chạy --practice-selection S (giữ cửa sổ chọn xe S giây như khi thi) -> "
+                             "hạn khung cặp ngày tính thêm phần còn lại của S kể từ lúc máy B khởi động. 0 = tắt")
     parser.add_argument("--pair-min-seconds", type=float, default=60.0,
                         help="Cặp ngày ngắn còn ít hơn chừng này giây tới hạn chót thì bỏ, không tính khung. Practice "
                              "Q4: cặp 5-6 hạn đầu ngày 3 chỉ còn ~42 s, server 4 luồng 40 s vẫn ra khung khả thi -> 30")

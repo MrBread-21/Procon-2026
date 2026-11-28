@@ -362,6 +362,12 @@ class MatchRunner:
                 worker.run()
             if deadline is not None and self.cpp.get('early', True):
                 self.start_early(board, kinds, deadline, remote)
+            elif (deadline is None and self.cpp.get('practice_selection') and not self.cpp.get('single')
+                  and self.cpp.get('early', True)):
+                # Practice không có cửa sổ chọn xe: giữ đúng như khi thi (agent_selection_time_limit, 30 s) để máy B
+                # (--practice-lead cùng giá trị) có đủ giờ tính khung cặp ngày như khi thi (Q4: 42 s -> ~72 s) và
+                # solver ngày 1 chạy sớm trong đó như trận tính giờ.
+                self.start_early(board, kinds, started + self.cpp['practice_selection'], remote, practice=True)
 
     def run(self):
         config, board, completed, last_notice = None, None, 0, None
@@ -587,7 +593,7 @@ class MatchRunner:
             self.clock.sleep(self.poll)
 
 
-    def start_early(self, board, kinds, opening, remote):
+    def start_early(self, board, kinds, opening, remote, practice=False):
         """Trận tính giờ: trạng thái đầu ngày 1 đã biết ngay khi chọn xe xong (State.initial), nên chạy luôn solver
         ngày 1 trong phần còn lại của cửa sổ chọn xe thay vì ngồi chờ (đề 30 s: chọn xe + prep xong ở giây ~21, ngày
         1 mở ở giây 30 -> thêm ~9 s). Ngân sách tính tới hạn ngày 1 như bình thường (mở + daySeconds[0] - margin);
@@ -595,16 +601,23 @@ class MatchRunner:
         nên cũng bắt đầu sớm. start_cpp ngày 1 dùng lại phiên này nếu trạng thái máy chủ khớp, không thì dừng nó."""
         if self.algorithm != 'cpp' or self.dry_run or opening - self.clock.monotonic() < EARLY_MIN:
             return
-        try:
-            mode = detect_mode(self.mode, self.game_id, remote)
-        except ValueError:
-            return
-        if mode != 'timed':
-            return
-        limits = self.config.get('daySeconds') or []
-        base = limits[0] if limits and limits[0] else 30.
-        cpp_budget = max(1.0, opening + base - self.clock.monotonic() - self.cpp.get('margin', CPP_MARGIN))
-        if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
+        if practice:
+            # Practice (--practice-selection): ngày 1 có ngân sách như mọi ngày Practice (day_budget + reserve - margin,
+            # như start_cpp) cộng phần còn lại của cửa sổ chọn xe giả lập; không giới hạn đề dễ (Practice không tính
+            # thời gian phản hồi).
+            cpp_budget = max(1.0, opening - self.clock.monotonic() + self.day_budget(0, None) + self.reserve
+                             - self.cpp.get('margin', CPP_MARGIN))
+        else:
+            try:
+                mode = detect_mode(self.mode, self.game_id, remote)
+            except ValueError:
+                return
+            if mode != 'timed':
+                return
+            limits = self.config.get('daySeconds') or []
+            base = limits[0] if limits and limits[0] else 30.
+            cpp_budget = max(1.0, opening + base - self.clock.monotonic() - self.cpp.get('margin', CPP_MARGIN))
+        if not practice and self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
             # Đề dễ: tính tới lúc ngày 1 mở (bài có sẵn -> nộp ngay, thời gian phản hồi ~0), ít nhất easy_seconds.
             cap = easy_cap(self.config, 0, self.cpp['easy_seconds'], self.cpp.get('short_seconds') or 0.)
             cpp_budget = min(cpp_budget, max(cap, opening - self.clock.monotonic() - .3))
@@ -616,7 +629,7 @@ class MatchRunner:
         try:
             session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
                                  binary=self.cpp.get('bin'), threads=threads, flags=self.cpp.get('flags', ()),
-                                 keep_traffic=True, peer_dir=self.peer_folder(), peer_wait=True)
+                                 keep_traffic=not practice, peer_dir=self.peer_folder(), peer_wait=True)
         except Exception as error:
             print(f'Không chạy sớm được solver ngày 1 ({type(error).__name__}: {error}).', flush=True)
             return
@@ -929,6 +942,9 @@ def main():
                              '--cpp-easy-seconds (vd. 12; máy B cần --short-seconds bằng giá trị này); 0 = tắt')
     parser.add_argument('--cpp-no-early',action='store_true',
                         help='Không chạy sớm solver ngày 1 trong phần còn lại của cửa sổ chọn xe (mặc định có chạy)')
+    parser.add_argument('--practice-selection',type=float,default=0.,
+                        help='Practice hai máy: giữ cửa sổ chọn xe S giây trước ngày 1 như khi thi (30), solver ngày 1 '
+                             'chạy sớm trong đó; máy B cần --practice-lead S. 0 = tắt (Practice sang ngày 1 ngay)')
     parser.add_argument('--cpp-flags',default='',
                         help='Cờ cho solver C++ mode day; rỗng = --auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
@@ -967,6 +983,7 @@ def main():
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
     cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'margin':args.cpp_margin,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
          'short_seconds':args.cpp_short_seconds,'early':not args.cpp_no_early,
+         'practice_selection':args.practice_selection,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
         parser.error('--workers phải ít nhất là 1.')
