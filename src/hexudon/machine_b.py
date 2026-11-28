@@ -116,7 +116,8 @@ def wait_for_dest(dest):
 def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, busy):
     """Lần lượt từng cặp theo hạn chót; mỗi cặp dùng thời gian tới sát hạn của nó (tính lại sau cặp trước).
 
-    Cặp không còn ≥ 60 s thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó). `busy` bật khi pair_study chạy.
+    Cặp không còn ≥ --pair-min-seconds (mặc định 60) thì bỏ (máy A tự đặt trước đường tuần tự cho cặp đó).
+    `busy` bật khi pair_study chạy.
     """
     for a, b, deadline, patrols in sorted(pairs, key=lambda p: p[2]):
         if STOP.is_set():
@@ -131,7 +132,7 @@ def pair_loop(api, args, config, work, dest, pairs, threads, actual_patrols, bus
                 secs = config.get("daySeconds") or [30] * len(config["daySteps"])
                 per_day = [(args.practice_seconds or s - 4.0) + 1.0 for s in secs]
             budget = min(args.max_seconds, seconds_until_day(state, config, deadline, per_day) - args.margin)
-            if budget < 60:
+            if budget < getattr(args, "pair_min_seconds", 60.0):  # rehearse_timed tự dựng args, không có cờ này
                 log(f"Cặp ngày {a + 1}-{b + 1}: chỉ còn {budget:.0f} s trước hạn chót đầu ngày {deadline + 1}; bỏ qua.")
                 break
             log(f"Cặp ngày {a + 1}-{b + 1}, hạn chót đầu ngày {deadline + 1}: pair_study P={patrols}, "
@@ -372,6 +373,9 @@ def main():
                              "--single-machine); mặc định Practice để máy A tính khung trước ngày 1")
     parser.add_argument("--practice-seconds", type=float, default=0.0,
                         help="Practice: giây mỗi ngày bằng --seconds của máy A (vd. 60); 0 = daySeconds của config")
+    parser.add_argument("--pair-min-seconds", type=float, default=60.0,
+                        help="Cặp ngày ngắn còn ít hơn chừng này giây tới hạn chót thì bỏ, không tính khung. Practice "
+                             "Q4: cặp 5-6 hạn đầu ngày 3 chỉ còn ~42 s, server 4 luồng 40 s vẫn ra khung khả thi -> 30")
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
