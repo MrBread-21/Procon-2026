@@ -1,0 +1,70 @@
+{
+ "args": {
+  "src": "results/live/lanC_1128_2334_Q1/cpp",
+  "map": "experiments/mapbench/maps/real_m28_q1.json",
+  "from_day": 5,
+  "to_day": 8,
+  "budget": 28.0,
+  "threads": 4,
+  "flags": "",
+  "pair_from": "",
+  "bin": "F:\\Research\\Procon2026\\BTL_TTUD\\cpp\\hexudon.exe",
+  "tag": "scal2334_b28_r3"
+ },
+ "replay": [
+  32,
+  32,
+  32,
+  32
+ ],
+ "rows": [
+  {
+   "day": 5,
+   "D": 31,
+   "Q": 31,
+   "secs": 27.4,
+   "fuel_end": [
+    100,
+    28,
+    55,
+    52
+   ]
+  },
+  {
+   "day": 6,
+   "D": 30,
+   "Q": 35,
+   "secs": 27.6,
+   "fuel_end": [
+    57,
+    100,
+    69,
+    62
+   ]
+  },
+  {
+   "day": 7,
+   "D": 30,
+   "Q": 30,
+   "secs": 27.3,
+   "fuel_end": [
+    99,
+    48,
+    81,
+    17
+   ]
+  },
+  {
+   "day": 8,
+   "D": 31,
+   "Q": 33,
+   "secs": 27.4,
+   "fuel_end": [
+    47,
+    94,
+    27,
+    53
+   ]
+  }
+ ]
+}

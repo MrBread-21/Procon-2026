@@ -1,0 +1,70 @@
+{
+ "args": {
+  "src": "results/live/lanC_1128_2226_Q1/cpp",
+  "map": "experiments/mapbench/maps/real_m28_q1.json",
+  "from_day": 5,
+  "to_day": 8,
+  "budget": 28.0,
+  "threads": 4,
+  "flags": "--auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --terr-k 3",
+  "pair_from": "",
+  "bin": "cpp/hexudon_x.exe",
+  "tag": "tk_2226_terr_r1"
+ },
+ "replay": [
+  32,
+  32,
+  32,
+  32
+ ],
+ "rows": [
+  {
+   "day": 5,
+   "D": 29,
+   "Q": 30,
+   "secs": 27.2,
+   "fuel_end": [
+    53,
+    9,
+    79,
+    84
+   ]
+  },
+  {
+   "day": 6,
+   "D": 31,
+   "Q": 37,
+   "secs": 27.3,
+   "fuel_end": [
+    84,
+    40,
+    70,
+    27
+   ]
+  },
+  {
+   "day": 7,
+   "D": 30,
+   "Q": 32,
+   "secs": 27.5,
+   "fuel_end": [
+    37,
+    70,
+    100,
+    63
+   ]
+  },
+  {
+   "day": 8,
+   "D": 31,
+   "Q": 32,
+   "secs": 27.4,
+   "fuel_end": [
+    77,
+    71,
+    100,
+    13
+   ]
+  }
+ ]
+}

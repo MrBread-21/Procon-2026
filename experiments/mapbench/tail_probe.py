@@ -8,6 +8,10 @@ Practice là tất định nên phát lại cpp_XX.txt của --src (ngày 1..fro
 (kiểm tra D từng ngày khớp log của --src). Sau đó gọi `hexudon day` (CppSession, như client) cho ngày from-day..to-day
 với --budget giây, in D/Q từng ngày. Dùng để đo trần của đoạn ngày khó (vd ngày 7–8 của m28_q1) khi cho thêm thời gian
 hoặc đổi cờ, mà không phải chạy lại cả trận.
+--warmup N (mặc định 1): lập thêm N ngày trước --from-day (không tính vào tổng). Lượt thật mỗi ngày có warm.txt (kế hoạch
+ngày sau do beam hôm trước để lại, solver chỉ nhận khi trạng thái khớp dự đoán) nên ngày đầu đoạn đo không có warm thì
+thấp: Q1 ngày 5–8 từ state lanC_1128_2334/2226, 4 luồng 28 s, 6 lượt mỗi bên: không warm-up TB 120,7 (ngày 5 = 32 ở
+1/25 lượt), warm-up 1 ngày TB 122,0 (ngày 5 = 32 ở 3/6), lượt thật 124. --warmup 0 = như trước.
 Kết quả: experiments/mapbench/results/tail_<tag>.json.
 """
 import argparse
@@ -30,6 +34,7 @@ def main():
     parser.add_argument("--map", required=True)
     parser.add_argument("--from-day", type=int, required=True, help="ngày bắt đầu lập lại (1-based)")
     parser.add_argument("--to-day", type=int, default=0, help="ngày cuối lập lại (0 = hết trận)")
+    parser.add_argument("--warmup", type=int, default=1, help="số ngày lập thêm trước --from-day để có warm (không tính)")
     parser.add_argument("--budget", type=float, default=26.0)
     parser.add_argument("--threads", type=int, default=7)
     parser.add_argument("--flags", default="", help="cờ day (rỗng = DEFAULT_FLAGS)")
@@ -47,14 +52,16 @@ def main():
                  if line.startswith("kinds"))
     state = State.initial(board, kinds)
     replay = []
-    for day in range(args.from_day - 1):
+    start = max(1, args.from_day - max(0, args.warmup))  # ngày đầu tiên lập lại (1-based)
+    for day in range(start - 1):
         actions = read_actions(src / f"cpp_{day + 1:02d}.txt", len(kinds))
         result = simulate_day(board, state, actions, board.day_steps[day])
         if not result.valid:
             raise SystemExit(f"phát lại ngày {day + 1} lỗi: {result.errors[:2]}")
         replay.append(result.state.daily_sum - state.daily_sum)
         state = result.state
-    print(f"{args.tag}: phát lại ngày 1..{args.from_day - 1} từ {src}: D {replay}, đội hình {kinds}", flush=True)
+    print(f"{args.tag}: phát lại ngày 1..{start - 1} từ {src}: D {replay}, đội hình {kinds}"
+          f"{f', warm-up ngày {start}..{args.from_day - 1}' if start < args.from_day else ''}", flush=True)
 
     folder = ROOT / "experiments/mapbench/work" / f"tail_{args.tag}"
     shutil.rmtree(folder, ignore_errors=True)
@@ -66,7 +73,7 @@ def main():
             shutil.copy(frame, folder / frame.name)
     last = args.to_day or len(board.day_steps)
     rows = []
-    for day in range(args.from_day - 1, last):
+    for day in range(start - 1, last):
         started = time.time()
         session = CppSession(cfg, board, state, args.budget, folder, binary=args.bin, threads=args.threads, flags=flags)
         actions = session.result()
@@ -75,12 +82,15 @@ def main():
         result = simulate_day(board, state, actions, board.day_steps[day])
         d, q = result.state.daily_sum - state.daily_sum, result.state.portions - state.portions
         fuel = [a.fuel for a in result.state.agents if a.kind == 0]
-        rows.append({"day": day + 1, "D": d, "Q": q, "secs": round(time.time() - started, 1), "fuel_end": fuel})
-        print(f"  ngày {day + 1}: D {d} Q {q} ({rows[-1]['secs']} s), xăng cuối ngày {fuel}", flush=True)
+        rows.append({"day": day + 1, "D": d, "Q": q, "secs": round(time.time() - started, 1), "fuel_end": fuel,
+                     "warmup": day + 1 < args.from_day})
+        print(f"  ngày {day + 1}{' (warm-up)' if day + 1 < args.from_day else ''}: D {d} Q {q} ({rows[-1]['secs']} s), "
+              f"xăng cuối ngày {fuel}", flush=True)
         state = result.state
-    total = sum(r["D"] for r in rows)
-    print(f"== {args.tag}: ngày {args.from_day}-{last} D {[r['D'] for r in rows]} = {total}, "
-          f"Q {sum(r['Q'] for r in rows)}", flush=True)
+    measured = [r for r in rows if not r["warmup"]]
+    total = sum(r["D"] for r in measured)
+    print(f"== {args.tag}: ngày {args.from_day}-{last} D {[r['D'] for r in measured]} = {total}, "
+          f"Q {sum(r['Q'] for r in measured)}", flush=True)
     out = ROOT / "experiments/mapbench/results" / f"tail_{args.tag}.json"
     out.write_text(json.dumps({"args": vars(args), "replay": replay, "rows": rows}, ensure_ascii=False, indent=1),
                    encoding="utf-8")
