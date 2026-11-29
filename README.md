@@ -271,6 +271,37 @@ sudo mount -t cifs //192.168.50.1/live /mnt/live -o username=teamb,domain=<TÊN-
 - Token: chép `.env` từ máy A sang máy B qua thư mục chia sẻ, rồi chuyển hẳn khỏi thư mục chia sẻ:
   `mv /mnt/live/.env_for_b .env`.
 
+### Máy B chạy Windows
+
+Chi tiết từng bước ở [huong_dan_setup/may_B_windows.md](huong_dan_setup/may_B_windows.md). Tóm tắt:
+
+1. **Cài phần mềm**: Git for Windows; Python 3.10 trở lên (tích **Add python.exe to PATH**); GCC winlibs bản UCRT,
+   POSIX threads, x86_64, giải nén vào `C:\winlibs` và thêm `C:\winlibs\mingw64\bin` vào `Path`.
+2. **Lấy code và build** (Git Bash). Repo riêng tư: tài khoản GitHub của máy B cần là cộng tác viên.
+
+   ```bash
+   cd /c && git clone https://github.com/MrBread-21/Procon-2026.git BTL_TTUD && cd BTL_TTUD
+   git checkout cpp-solver
+   bash cpp/build.sh
+   objdump -d cpp/hexudon.exe | grep -cE 'vmovdqa|vmovaps'   # phải ra 0
+   ```
+
+   Tự build trên máy B, không chép `.exe` từ máy khác sang.
+3. **Token**: tạo `C:\BTL_TTUD\.env` chứa một dòng `HEXUDON_TOKEN=<token của đội>`, cùng token với máy A.
+4. **Mạng** (PowerShell quyền Admin): đặt IP tĩnh cho cổng dây, không gateway, rồi đăng nhập thư mục chia sẻ của
+   máy A bằng tài khoản `teamb`:
+
+   ```powershell
+   netsh interface ipv4 set address name="Ethernet" static 192.168.50.2 255.255.255.0
+   Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
+   net use \\192.168.50.1\live /user:<TÊN-MÁY-A>\teamb /persistent:yes
+   ```
+
+5. **Chuẩn bị máy**: cắm sạc, `powercfg /change standby-timeout-ac 0`, tạm dừng Windows Update, cho Defender bỏ
+   qua thư mục code (`Add-MpPreference -ExclusionPath C:\BTL_TTUD`), tắt ứng dụng nặng trong lúc thi.
+
+Sau đó kiểm tra mạng theo mục 3 và chạy theo mục 4 (lệnh PowerShell của máy B).
+
 ### 3. Test mạng trước giờ thi (trên máy B)
 
 Dùng **IP** thay cho tên máy, vì ở phòng thi thường không tra được tên `MAY-A`.
@@ -315,7 +346,7 @@ python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\<IP máy A>\live\<id trận>_<id đội>\cpp" --portfolio
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\<IP máy A>\live\<id trận>_<id đội>\cpp" --portfolio --threads 16
 ```
 
 Máy B chạy Linux, sau khi đã mount thư mục chia sẻ vào `/mnt/live` (mục 2):
@@ -334,9 +365,9 @@ Máy B làm ba việc song song:
 - **Portfolio**: mỗi ngày đọc `state_XX.txt` của A, chạy `day` với 3 seed song song (`--portfolio-runs`, mặc định
   bằng số luồng chia 5). Bài tốt nhất được ghi vào `day_XX_seedB.txt`: ghi file `.tmp` trước rồi mới đổi tên.
   - Lúc đang tính khung cặp ngày, máy B chỉ chạy 1 seed.
-  - Đề khó: chạy tới khi còn 4 s trước hạn ngày.
-  - Đề dễ: B đọc `cache.bin.mode` của A và dừng ở khoảng 4,8 s. Ngưỡng này lấy từ `--easy-seconds` (mặc định 6),
-    phải bằng `--cpp-easy-seconds` của client. A chờ bài B tới hết 6 s của mình rồi chọn bài tốt hơn.
+  - Chạy tới khi còn 3 s trước hạn ngày (`--peer-margin`); máy A chốt bài ở 2 s trước hạn.
+  - Đề dễ cũng chạy đủ thời gian của ngày (mặc định `--easy-seconds 0`). Nếu client đặt `--cpp-easy-seconds S` để
+    nộp sớm thì máy B cần `--easy-seconds S` giống vậy.
 - **Nhịp tim**: mỗi giây ghi file `machine_b.alive` vào thư mục của A.
   - Không ghi được (mất dây, mất quyền) thì in `!!! KHÔNG ghi được nhịp tim ...` mỗi 15 s và tự thử lại.
   - Lúc khởi động, nếu chưa ghi được vào `--dest`, máy B in `!!! Chưa ghi được vào ...` mỗi 10 s và chờ.
@@ -348,8 +379,8 @@ Máy A chạy với `--peer-dir` theo dõi file `machine_b.alive`. Nếu nội d
 
 | Tình huống | Máy A làm gì | Dòng log của máy A |
 |---|---|---|
-| Chọn xe xong mà chưa thấy máy B | tự tính khung cặp ngày ngắn bằng một nửa số luồng, đúng như `--single-machine` | `KHÔNG thấy nhịp tim máy B lúc chọn xe xong -> máy A tự tính khung` |
-| Máy B mất giữa trận | từ ngày kế tiếp, thôi chờ bài B và tự tính các khung cặp ngày còn lại; khung máy B đã gửi thì giữ | `KHÔNG thấy nhịp tim máy B -> máy A chạy như một máy` |
+| Chọn xe xong mà chưa thấy máy B | tự tính khung cặp ngày ngắn bằng một nửa số luồng, đúng như `--single-machine` | `KHÔNG thấy nhịp tim máy B lúc chọn xe xong, máy A tự tính khung` |
+| Máy B mất giữa trận | từ ngày kế tiếp, thôi chờ bài B và tự tính các khung cặp ngày còn lại; khung máy B đã gửi thì giữ | `KHÔNG thấy nhịp tim máy B, máy A chạy như một máy` |
 | Máy B chạy lại | lại chờ và nhận bài B; khung đang tính trên A vẫn chạy tiếp | `máy B đang chạy` |
 
 Bài của B bị bỏ, và A nộp bài của mình, nếu bài đó:
