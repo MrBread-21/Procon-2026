@@ -1,0 +1,83 @@
+{
+ "args": {
+  "map": "experiments/mapbench/maps/gen_lowfuel_1.json",
+  "teams": 1,
+  "strong": 0,
+  "medium": 0,
+  "our_budget": "26",
+  "our_threads": 3,
+  "our_flags": "--chain 0",
+  "our_kinds": "0,1,0,0,1",
+  "peer_runs": 0,
+  "peer_threads": 5,
+  "pair_from": "",
+  "our_players": 0,
+  "strong_budget": 2.0,
+  "strong_jobs": 9,
+  "medium_seconds": 1.0,
+  "workers": 8,
+  "seed": 3,
+  "bin": "/home/mrbread/BTL_TTUD/cpp/hexudon.exe",
+  "tag": "chn0_gen_lowfuel_1_srv_s3"
+ },
+ "mode": "hard",
+ "our_kinds": [
+  0,
+  1,
+  0,
+  0,
+  1
+ ],
+ "our_daily": [
+  [
+   32,
+   39
+  ],
+  [
+   32,
+   36
+  ],
+  [
+   31,
+   31
+  ],
+  [
+   31,
+   32
+  ],
+  [
+   29,
+   29
+  ],
+  [
+   30,
+   34
+  ],
+  [
+   28,
+   29
+  ],
+  [
+   32,
+   36
+  ],
+  [
+   32,
+   40
+  ],
+  [
+   30,
+   30
+  ]
+ ],
+ "rank": 1,
+ "table": [
+  {
+   "team": "ours",
+   "kind": "ours",
+   "U": 32,
+   "D": 307,
+   "Q": 336
+  }
+ ]
+}

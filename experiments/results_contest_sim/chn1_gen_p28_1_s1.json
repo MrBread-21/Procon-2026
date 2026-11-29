@@ -1,0 +1,83 @@
+{
+ "args": {
+  "map": "experiments/mapbench/maps/gen_p28_1.json",
+  "teams": 1,
+  "strong": 0,
+  "medium": 0,
+  "our_budget": "26",
+  "our_threads": 4,
+  "our_flags": "--chain 1",
+  "our_kinds": "0,0,0,0,1",
+  "peer_runs": 0,
+  "peer_threads": 5,
+  "pair_from": "",
+  "our_players": 0,
+  "strong_budget": 2.0,
+  "strong_jobs": 9,
+  "medium_seconds": 1.0,
+  "workers": 8,
+  "seed": 1,
+  "bin": "cpp/hexudon.exe",
+  "tag": "chn1_gen_p28_1_s1"
+ },
+ "mode": "hard",
+ "our_kinds": [
+  0,
+  0,
+  0,
+  0,
+  1
+ ],
+ "our_daily": [
+  [
+   32,
+   44
+  ],
+  [
+   31,
+   31
+  ],
+  [
+   32,
+   32
+  ],
+  [
+   31,
+   32
+  ],
+  [
+   30,
+   32
+  ],
+  [
+   32,
+   36
+  ],
+  [
+   32,
+   36
+  ],
+  [
+   31,
+   33
+  ],
+  [
+   32,
+   32
+  ],
+  [
+   32,
+   45
+  ]
+ ],
+ "rank": 1,
+ "table": [
+  {
+   "team": "ours",
+   "kind": "ours",
+   "U": 32,
+   "D": 315,
+   "Q": 353
+  }
+ ]
+}

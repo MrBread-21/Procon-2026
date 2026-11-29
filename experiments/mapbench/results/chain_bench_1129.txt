@@ -1,0 +1,19 @@
+--chain 0 vs 1, solo contest_sim --teams 1, cpp/hexudon.exe (8461c5e/c35c0f3), budget daySeconds-4, fixed formation per map.
+laptop 4 threads (real_m28_*, gen_*), server 3 threads nice 10 (srv_M_*, *_srv). D/Q chain0 -> chain1 per seed.
+gen_lowfuel_1            dD  -2 dQ   -5 | s1 310/345 vs 308/340
+gen_lowfuel_1_srv        dD  -1 dQ   -7 | s2 307/338 vs 306/338; s3 307/336 vs 306/338; s4 307/342 vs 308/333
+gen_p28_1                dD  +6 dQ  -11 | s1 317/356 vs 315/353; s2 315/357 vs 316/356; s3 311/354 vs 317/351; s4 314/347 vs 315/343
+gen_shortpair_0          dD  +1 dQ   +7 | s1 312/395 vs 313/402
+gen_shortpair_1          dD  +1 dQ   -4 | s1 305/367 vs 306/363
+real_m28_q1              dD  +5 dQ   +9 | s1 313/381 vs 314/382; s2 313/390 vs 317/398
+real_m28_q2              dD  +0 dQ   +4 | s1 320/530 vs 320/528; s2 320/521 vs 320/527
+real_m28_q3              dD  +0 dQ   -1 | s1 320/491 vs 320/493; s2 320/492 vs 320/489
+real_m28_q4              dD  +0 dQ   +9 | s1 319/404 vs 319/410; s2 319/402 vs 319/405
+real_m28_q5              dD  +0 dQ   +8 | s1 320/450 vs 320/450; s2 320/444 vs 320/452
+srv_M_Q01                dD  +1 dQ   +7 | s1 199/625 vs 200/631; s2 200/633 vs 200/634
+srv_M_Q02                dD  +0 dQ  +11 | s1 200/674 vs 200/681; s2 200/681 vs 200/685
+srv_M_Q03                dD  +0 dQ   -4 | s1 200/691 vs 200/692; s2 200/696 vs 200/691
+srv_M_Q04                dD  +0 dQ   -2 | s1 200/667 vs 200/670; s2 200/668 vs 200/663
+srv_M_Q05                dD  +0 dQ   +8 | s1 150/856 vs 150/860; s2 150/852 vs 150/856
+srv_M_Q06                dD  +0 dQ   +7 | s1 150/789 vs 150/792; s2 150/791 vs 150/795
+TOTAL 32 pairs: dD +11 dQ +36

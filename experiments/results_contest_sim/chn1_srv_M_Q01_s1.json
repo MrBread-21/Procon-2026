@@ -1,0 +1,82 @@
+{
+ "args": {
+  "map": "experiments/mapbench/maps/srv_M_Q01.json",
+  "teams": 1,
+  "strong": 0,
+  "medium": 0,
+  "our_budget": "26",
+  "our_threads": 3,
+  "our_flags": "--chain 1",
+  "our_kinds": "0,1,0,0",
+  "peer_runs": 0,
+  "peer_threads": 5,
+  "pair_from": "",
+  "our_players": 0,
+  "strong_budget": 2.0,
+  "strong_jobs": 9,
+  "medium_seconds": 1.0,
+  "workers": 8,
+  "seed": 1,
+  "bin": "/home/mrbread/BTL_TTUD/cpp/hexudon.exe",
+  "tag": "chn1_srv_M_Q01_s1"
+ },
+ "mode": "easy",
+ "our_kinds": [
+  0,
+  1,
+  0,
+  0
+ ],
+ "our_daily": [
+  [
+   20,
+   91
+  ],
+  [
+   20,
+   51
+  ],
+  [
+   20,
+   55
+  ],
+  [
+   20,
+   47
+  ],
+  [
+   20,
+   47
+  ],
+  [
+   20,
+   23
+  ],
+  [
+   20,
+   82
+  ],
+  [
+   20,
+   86
+  ],
+  [
+   20,
+   72
+  ],
+  [
+   20,
+   77
+  ]
+ ],
+ "rank": 1,
+ "table": [
+  {
+   "team": "ours",
+   "kind": "ours",
+   "U": 20,
+   "D": 200,
+   "Q": 631
+  }
+ ]
+}
