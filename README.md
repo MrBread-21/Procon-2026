@@ -277,10 +277,11 @@ Chi tiết từng bước ở [huong_dan_setup/may_B_windows.md](huong_dan_setup
 
 1. **Cài phần mềm**: Git for Windows; Python 3.10 trở lên (tích **Add python.exe to PATH**); GCC winlibs bản UCRT,
    POSIX threads, x86_64, giải nén vào `C:\winlibs` và thêm `C:\winlibs\mingw64\bin` vào `Path`.
-2. **Lấy code và build** (Git Bash). Repo riêng tư: tài khoản GitHub của máy B cần là cộng tác viên.
+2. **Lấy code và build** (Git Bash). Clone đúng repo bạn đang xem (URL ở nút **Code** trên trang GitHub); repo
+   riêng tư thì tài khoản GitHub của máy B cần là cộng tác viên.
 
    ```bash
-   cd /c && git clone https://github.com/MrBread-21/Procon-2026.git BTL_TTUD && cd BTL_TTUD
+   cd /c && git clone <URL repo> BTL_TTUD && cd BTL_TTUD
    git checkout cpp-solver
    bash cpp/build.sh
    objdump -d cpp/hexudon.exe | grep -cE 'vmovdqa|vmovaps'   # phải ra 0

@@ -32,11 +32,11 @@ g++ --version        # phải hiện MinGW-W64 / winlibs
 
 ## 2. Lấy mã nguồn
 
-Repo là riêng tư: tài khoản GitHub của máy này cần được thêm làm cộng tác viên của `MrBread-21/Procon-2026`.
+Clone đúng repo chứa hướng dẫn này (URL ở nút **Code** trên trang GitHub của repo). Nếu repo riêng tư, tài khoản GitHub của máy này cần được thêm làm cộng tác viên.
 
 ```bash
 cd /c
-git clone https://github.com/MrBread-21/Procon-2026.git BTL_TTUD
+git clone <URL repo> BTL_TTUD
 cd BTL_TTUD
 git checkout cpp-solver
 git log -1 --oneline   # commit mới nhất của nhánh cpp-solver
