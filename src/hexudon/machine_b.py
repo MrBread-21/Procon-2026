@@ -30,7 +30,7 @@ import threading
 import time
 
 from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, ROOT, binary_for, easy_cap, pair_env, pair_files, pair_name, peer_name,
-                         saved_mode, short_pairs, state_digest, write_problem)
+                         peer_warm_name, saved_mode, short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
 
 
@@ -197,12 +197,16 @@ def plan_key(body, pick=None):
     return (brands, int(look[2]), int(look[3]), servings)
 
 
-def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, runs=1, parallel=True):
+def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, runs=1, parallel=True, warm_alts=()):
     """Một ngày portfolio: lập bài từ trạng thái `text` (file máy A), ghi dest/day_XX_seedB.txt.
 
     runs > 1: chạy bấy nhiêu seed (seed trong flags + 100·i), song song chia đều `threads` (parallel=False: lần lượt,
     mỗi lượt đủ `threads`, chỉ dùng khi đo), rồi gửi bài tốt nhất theo plan_key. Khung cặp ngày lấy từ dest (chỉ
     khung khả thi đã gửi máy A: hai máy dùng cùng khung). Trả dòng score hoặc None.
+
+    Warm: mỗi run có warm riêng; hôm qua nộp bài máy A (hoặc run khác thắng) thì warm đó không khớp trạng thái ->
+    solver thử --warm-alt: bản chép warm.txt của máy A (warm_alts) rồi warm của run thắng hôm qua (dest/
+    day_XX_seedB.warm). Warm của run thắng hôm nay gửi kèm bài để máy A nạp khi chọn bài B.
     """
     state_path = folder / f"state_{day + 1:02d}.txt"
     state_path.write_bytes(text)
@@ -219,6 +223,8 @@ def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, r
         seed = int(base[i + 1])
         del base[i:i + 2]
     each = max(1, threads // runs) if parallel else threads
+    alts = [Path(p) for p in warm_alts] + ([dest / peer_warm_name(day - 1)] if day >= 1 else [])
+    alts = [str(p) for p in alts if p.exists()]
     jobs = []
     for k in range(runs):
         tag = "" if k == 0 else f"_{k + 1}"
@@ -236,6 +242,8 @@ def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, r
                "--seed", str(seed + 100 * k)]
         if frames:
             cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
+        if alts:
+            cmd += ["--warm-alt", ",".join(alts)]
         jobs.append((cmd, out, folder / f"cpp_{day + 1:02d}{tag}.log"))
 
     def run(job):
@@ -262,6 +270,15 @@ def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, r
     if not found:
         return None
     best = max(found, key=plan_key)
+    k = results.index(best)
+    warm = folder / f"warm{'' if k == 0 else f'_{k + 1}'}.txt"
+    try:  # trước file bài: máy A chọn bài B rồi sang ngày sau mới đọc warm này
+        if warm.exists():
+            wtmp = dest / (peer_warm_name(day) + ".tmp")
+            shutil.copyfile(warm, wtmp)
+            os.replace(wtmp, dest / peer_warm_name(day))
+    except OSError:
+        pass
     body = f"state {state_digest(state_path)}\n" + best
     tmp = dest / (peer_name(day) + ".tmp")
     tmp.write_text(body, encoding="utf-8")
@@ -302,6 +319,16 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             continue
         idle = seen = time.monotonic()  # máy B hỏi file mỗi 0,2 s: lúc thấy file ≈ lúc máy A bắt đầu C++
         text = path.read_bytes()
+        # warm.txt của máy A lúc này là của ngày hôm qua (solver A đã thoát trước khi ghi state ngày mới; solver hôm
+        # nay chỉ ghi lại lúc xong): chép giữ để mọi run của B thử khi hôm qua nộp bài máy A.
+        warm_a = folder / "warm_A.txt"
+        try:
+            if (dest / "warm.txt").exists():
+                shutil.copyfile(dest / "warm.txt", warm_a)
+            elif warm_a.exists():
+                warm_a.unlink()
+        except OSError:
+            pass
         asked = time.monotonic()
         easy = bool(args.easy_seconds) and saved_mode(dest) == "easy"
         try:
@@ -340,7 +367,8 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             continue
         threads = args.portfolio_threads if busy.is_set() else args.threads
         score = peer_day(binary, problem, text, day, folder, dest, budget, threads, flags,
-                         runs=1 if busy.is_set() else args.portfolio_runs)
+                         runs=1 if busy.is_set() else args.portfolio_runs,
+                         warm_alts=[warm_a] if warm_a.exists() else [])
         if score:
             log(f"Portfolio ngày {day + 1}: {score}, {budget:.1f} s, {threads} luồng -> {dest / peer_name(day)}.")
         else:

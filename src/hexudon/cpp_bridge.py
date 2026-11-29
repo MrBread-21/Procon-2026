@@ -59,6 +59,11 @@ def peer_name(day):
     return f"day_{day + 1:02d}_seedB.txt"
 
 
+def peer_warm_name(day):
+    """Warm của run máy B thắng ngày `day` (0-based), gửi kèm bài: máy A nạp qua --warm-alt khi bài B được nộp."""
+    return f"day_{day + 1:02d}_seedB.warm"
+
+
 PEER_BEAT = "machine_b.alive"  # máy B ghi lại file này mỗi giây (bộ đếm tăng dần) vào thư mục cpp của máy A
 PEER_STALE = 6.0  # giây không thấy nhịp tim đổi thì coi máy B đã chết / mất mạng
 
@@ -364,6 +369,11 @@ class CppSession:
         frames = pair_files(self.folder)
         if frames:
             cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
+        # Hai máy: hôm qua nộp bài máy B thì warm.txt của A không khớp trạng thái (warm 0, mất carry và chuỗi
+        # --chain); solver thử thêm warm của run B thắng hôm qua (tự kiểm khớp, lệch thì bỏ). Exe cũ bỏ qua cờ này.
+        alt = self.peer_dir / peer_warm_name(day - 1) if self.peer_dir is not None and day >= 1 else None
+        if alt is not None and alt.exists():
+            cmd += ["--warm-alt", str(alt)]
         self.log = open(self.folder / f"cpp_{day + 1:02d}.log", "w", encoding="utf-8")
         self.process = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT)
         self.actions, self.done = None, False
