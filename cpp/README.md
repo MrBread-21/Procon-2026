@@ -33,7 +33,7 @@ Trên Windows cũng bắt buộc có `-Wa,-muse-unaligned-vector-move` (đã có
 Cờ dùng khi thi nằm trong `DEFAULT_FLAGS` của `src/hexudon/cpp_bridge.py`:
 
 ```
---auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --multi-easy 5 --hard-busy-max 3
+--auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --multi-easy 5 --hard-busy-max 3 --chain 1
 ```
 
 ### File trạng thái của `day`
@@ -79,9 +79,9 @@ Cấu hình khó gồm đặt trước đường cho ngày ngắn (`--reserve 1`
 
 Với `--multi-easy` và `--hard-busy-max`, `prep` vẫn báo "hard" nên client vẫn cho solver đủ thời gian của ngày.
 
-### Chuỗi kế hoạch (`--chain 1`, mặc định tắt)
+### Chuỗi kế hoạch (`--chain 1`)
 
-Mỗi ngày solver lưu kế hoạch các ngày sau của nút beam tốt nhất vào file warm. Với `--chain 1`, file warm giữ cả chuỗi ngày d+1 tới d+L thay vì chỉ ngày d+1. Hôm sau, nếu trạng thái khớp dự đoán, kế hoạch nguyên văn của chuỗi được thêm làm ứng viên ở mỗi tầng beam, và beam luôn giữ một nút thuộc chuỗi. Nhờ vậy số loại mà hôm trước đã tìm thấy không bị mất chỉ vì lần tìm hôm nay không gặp lại.
+Mỗi ngày solver lưu kế hoạch các ngày sau của nút beam tốt nhất vào file warm. Với `--chain 1`, file warm giữ cả chuỗi ngày d+1 tới d+L thay vì chỉ ngày d+1. Hôm sau, nếu trạng thái khớp dự đoán, kế hoạch nguyên văn của chuỗi được thêm làm ứng viên ở mỗi tầng beam, và beam luôn giữ một nút thuộc chuỗi. Nhờ vậy số loại mà hôm trước đã tìm thấy không bị mất chỉ vì lần tìm hôm nay không gặp lại. Solver mặc định tắt cờ này; cấu hình thi bật nó qua `DEFAULT_FLAGS`.
 
 `--warm-alt p1,p2,...` cho solver thử thêm các file warm khác khi file `--warm` không khớp trạng thái. Khi chạy hai máy, bài được nộp hôm trước có thể là của máy kia, nên mỗi máy thử thêm warm của máy kia.
 
