@@ -535,6 +535,11 @@ static int g_soloHard = 0;
 // --auto nên client vẫn thấy "hard" và cho đủ ngân sách (daySeconds − lề), đúng nhánh (c) "ép dễ 26 s" của contest_sim.
 // contest_sim 30 đội q1/q3/q4: (c) không kém D ở 8/8 cặp HARD (6 trộn + 2 crowd 29 strong), hơn D 4/8, hơn Q 8/8 (~+29).
 static int g_multiEasy = 0;
+// --hard-busy-max K (-1 = tắt): --auto 2 xếp HARD (theo cover) mà busy × players > K thì chơi dễ (horizon 1, không đặt
+// trước đường). Như --multi-easy, chỉ `day` thấy; prep vẫn báo hard nên client cho đủ ngân sách. Mọi map mà HARD giữ D
+// solo đều busy ≤ 2 (m28_q1/gen_p28_1/gen_shortpair_1 busy 1; m28_q4/gen_shortpair_0/gen_lowfuel_1 busy 2); m28_q3 (busy 4,
+// cover 0,79) chỉ 3–10 ô đông nên đặt trước đường tốn Q. Practice thật Q3 (29/11, K 3): 492/496/489/491 vs HARD 475±4.
+static int g_hardBusyMax = -1;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
     if (C.endIsMatchEnd) return 0;
@@ -1571,6 +1576,11 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
             hard = 0;
             fprintf(stderr, "  multi-easy: players %d >= %d -> easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
         }
+        if (hard && g_hardBusyMax >= 0 && BUSY * PLAYERS > g_hardBusyMax) {
+            hard = 0;
+            fprintf(stderr, "  hard-busy-max: busy x players %d > %d -> easy (horizon 1, no road reservation)\n",
+                    BUSY * PLAYERS, g_hardBusyMax);
+        }
         if (hard) { opt.reserve = true; opt.horizon = 2; }
         else { opt.reserve = false; opt.horizon = 1; }
     } else if (opt.autoMode) {
@@ -2070,6 +2080,7 @@ int main(int argc, char** argv) {
     g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
     g_soloHard = stoi(arg(argc, argv, "--solo-hard", "0"));
     g_multiEasy = stoi(arg(argc, argv, "--multi-easy", "0"));
+    g_hardBusyMax = stoi(arg(argc, argv, "--hard-busy-max", "-1"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
     opt.banPen = stoi(arg(argc, argv, "--ban-pen", "6"));
     opt.pairFile = arg(argc, argv, "--pair", "");

@@ -372,9 +372,9 @@ def main():
                         help="Số seed máy B chạy song song mỗi ngày (chia đều --threads), gửi bài tốt nhất; mặc định "
                              "--threads // 5 trong [1, 4] (16 luồng: 3 seed × 5 luồng). 8 Mock, 6 s: A + 3 seed B "
                              "5601/5601 vs A + 1 seed 5583/5589 vs một máy 5567/5583")
-    parser.add_argument("--easy-seconds", type=float, default=6.0,
+    parser.add_argument("--easy-seconds", type=float, default=0.0,
                         help="Đề dễ (cache.bin.mode của máy A = easy): dừng kịp trước khi máy A chốt bài sau ngần ấy "
-                             "giây (bằng --cpp-easy-seconds của client); 0 = luôn chạy tới sát hạn ngày")
+                             "giây (bằng --cpp-easy-seconds của client); 0 (mặc định) = luôn chạy tới sát hạn ngày")
     parser.add_argument("--flags", default="",
                         help="Cờ solver day cho portfolio (rỗng = DEFAULT_FLAGS); phải giống --cpp-flags của máy A")
     parser.add_argument("--short-seconds", type=float, default=0.0,

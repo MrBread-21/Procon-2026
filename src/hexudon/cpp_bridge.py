@@ -28,7 +28,10 @@ from .simulator import simulate_day
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
-DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2")
+# --multi-easy 5: trận ≥ 5 đội thì đề HARD chơi dễ (contest_sim 24/30 đội: HARD tốn Q mà không giữ thêm D).
+# --hard-busy-max 3: HARD theo cover mà busy × players > 3 (đường gần như không tắc) thì chơi dễ (Practice Q3 +17 Q).
+DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2",
+                 "--multi-easy", "5", "--hard-busy-max", "3")
 SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
 SHORT_NEXT_FRAC = 0.6  # ngày sau "ngắn": ít hơn 0,6 × số bước trung bình (cùng ngưỡng --hshort-frac của solver)
 

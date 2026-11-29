@@ -934,9 +934,10 @@ def main():
                              'giá trị) = thư mục cpp của trận. Máy A chọn bài tốt hơn giữa hai máy rồi nộp; B không nộp')
     parser.add_argument('--cpp-margin',type=float,default=CPP_MARGIN,
                         help='Giây trước hạn ngày mà solver C++ phải xong để kịp kiểm tra và nộp (mặc định 2: máy chủ qua LAN)')
-    parser.add_argument('--cpp-easy-seconds',type=float,default=6.,
-                        help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2, mặc định 6: Mock 8 câu tổng Q '
-                             '5590 ở 6 s, nộp cuối ~5,5 s); đề khó giữ ngân sách thường để không mất D')
+    parser.add_argument('--cpp-easy-seconds',type=float,default=0.,
+                        help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2). Mặc định 0 = đủ ngân sách như '
+                             'đề khó: xếp hạng U, D, Q rồi mới tới thời gian phản hồi; map dạng Practice 6 s vs 20–23 s '
+                             '+18/+48 Q tổng 4 map (Mock 8 câu thì ngang: 5591 vs 5588). Đặt 6 để nộp sớm như trước')
     parser.add_argument('--cpp-short-seconds',type=float,default=0.,
                         help='Đề dễ: ngày ngay trước ngày ngắn (< 0,6 × số bước TB) được chừng này giây thay vì '
                              '--cpp-easy-seconds (vd. 12; máy B cần --short-seconds bằng giá trị này); 0 = tắt')
