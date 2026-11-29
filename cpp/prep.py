@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chuyển JSON đề (GET /api/game/config, có trường "agents") sang dạng text cho solver C++.
 
-    python3 tools/prep.py problems/q1_match28.json > problems/q1_match28.txt
+    python cpp/prep.py config.json > problem.txt
 """
 import json
 import sys

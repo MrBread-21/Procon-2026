@@ -1,8 +1,10 @@
-// Tối ưu chung 2 ngày ngắn liền nhau (mặc định ngày 7–8 của Q1) để kiểm tra khả thi "đủ loại cả 2 ngày".
-// Giả định lạc quan: xe xuất phát ở vị trí tuỳ ý, bỏ qua xăng/tiếp xăng (START=<file>: vị trí và xăng thật của từng xe); ngày a: mọi đường thông thoáng
-// (trừ ô bị ngày a chủ động tránh); ngày b: ô đường ngày a đi qua 1 bước -> "đông", >=2 bước -> "tắc".
-// Build: clang++ -std=c++17 -O3 -march=native -pthread -o pair_study pair_study.cpp
-// Chạy : ./pair_study problems/q1.txt 4 6 7 [seconds]   (P xe tuần tra, index ngày a, b — 0-based)
+// Tối ưu chung 2 ngày ngắn liền nhau a, b để kiểm tra có phủ đủ mọi loại ở cả 2 ngày được không, và xuất "khung"
+// (phân vùng và các ô đường cần giữ thông) cho solver chính.
+// Giả định lạc quan: xe xuất phát ở vị trí tuỳ ý và bỏ qua xăng (START=<file> để dùng vị trí và xăng thật của từng xe).
+// Ngày a: mọi đường thông thoáng (trừ ô ngày a chủ động tránh). Ngày b: ô đường ngày a đi qua 1 bước thành "đông",
+// từ 2 bước trở lên thành "tắc".
+// Build: bash build.sh
+// Chạy:  ./pair_study <problem.txt> <P> <a> <b> [seconds] [chain] [out_file]   (P xe tuần tra, a và b là chỉ số ngày từ 0)
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -24,8 +26,8 @@ static vector<array<int, 6>> nbr;
 static const int DY[6] = {-1, -1, 0, 1, 1, 0}, DXE[6] = {0, 1, 1, 1, 0, -1}, DXO[6] = {-1, 0, 1, 0, -1, -1};
 
 struct Dist { vector<vector<int>> d, f; vector<vector<int>> pred; vector<vector<int>> sd, sf, spred; };
-// START=<file>: mỗi dòng "<ô> <xăng>" cho từng xe tuần tra (theo thứ tự xe) ở đầu ngày a. Rỗng = xuất phát tự do
-// tại spot đầu lộ trình và không xét xăng riêng từng xe (giả định lạc quan cũ).
+// START=<file>: mỗi dòng "<ô> <xăng>" cho từng xe tuần tra (theo thứ tự xe) ở đầu ngày a. Rỗng: xuất phát tự do
+// tại spot đầu lộ trình và không xét xăng riêng từng xe.
 static vector<int> START_CELL, START_FUEL;
 static int FUELCAP = 0;
 // FUELCAP > 0: tổng xăng 2 ngày của mỗi xe phải <= FUELCAP (xe đầy bình đầu ngày a), trừ EXEMPT1 xe vượt nhiều nhất
@@ -205,7 +207,7 @@ int main(int argc, char** argv) {
     Part bestA, bestB; vector<uint8_t> bestAv; Dist bestDA, bestDB;
     const char* outPath = argc > 7 ? argv[7] : nullptr;
     auto work = [&](int tid) {
-        // SEED (biến môi trường, mặc định 0 = như cũ): đổi seed để nhiều tiến trình/lần chạy không lặp cùng quỹ đạo SA
+        // SEED (biến môi trường, mặc định 0): đổi seed để nhiều tiến trình/lần chạy không lặp cùng quỹ đạo SA
         uint64_t seedEnv = getenv("SEED") ? strtoull(getenv("SEED"), nullptr, 10) : 0;
         mt19937_64 rng(1234567ULL * (tid + 1) + 0x9E3779B97F4A7C15ULL * seedEnv);
         // trạng thái: partition ngày a, partition ngày b, tập ô ngày a tránh
@@ -314,7 +316,7 @@ int main(int argc, char** argv) {
         printf("saved %s (roads A %d, B %d)\n", outPath, (int)count(RA.begin(), RA.end(), 1), (int)count(RB.begin(), RB.end(), 1));
     }
     // xăng là phạt mềm khi tìm kiếm; kết luận khả thi đòi không vượt xăng (khi có FUELCAP/START)
-    printf("best: day %d needs %d steps (have %d), day %d needs %d steps (have %d), fuel excess %d -> %s\n", da + 1, gA, Sa,
+    printf("best: day %d needs %d steps (have %d), day %d needs %d steps (have %d), fuel excess %d: %s\n", da + 1, gA, Sa,
            db + 1, gB, Sb, gFx,
            (gA <= Sa && gB <= Sb && gFx == 0) ? "KHẢ THI (trong giả định lạc quan)" : "KHÔNG khả thi trong giả định lạc quan");
 }

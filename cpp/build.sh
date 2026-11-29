@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build solver C++ (Windows MinGW/winlibs hoặc Linux/macOS).
-#   bash cpp/build.sh            -> tối ưu cho CPU máy đang build (-march=native)
-#   ARCH=x86-64-v3 bash cpp/build.sh   -> chạy được trên mọi máy hỗ trợ AVX2 (dùng khi chép sang máy khác)
+#   bash cpp/build.sh                  tối ưu cho CPU của máy đang build (-march=native)
+#   ARCH=x86-64-v3 bash cpp/build.sh   chạy được trên mọi máy hỗ trợ AVX2 (dùng khi chép sang máy khác)
 # Bắt buộc -static trên Windows: không thì chương trình nạp libstdc++ của Git (msvcrt) và hỏng heap ngẫu nhiên.
 set -e
 cd "$(dirname "$0")"

@@ -1,17 +1,19 @@
-// HEXUDON (Procon VN 2026) — bộ tối ưu cả trận cho chế độ 1 đội (players=1 => tất định).
+// HEXUDON (Procon VN 2026): solver lập kế hoạch cho xe tuần tra và xe tiếp tế.
+// Lõi thuật toán (simulator, tìm đường, SA từng ngày, beam qua các ngày, đặt trước đường cho ngày ngắn) lấy từ
+// solver của đội 62. Phần chạy theo từng ngày khi thi (prep/day/pick/pairs), luật chọn chế độ khó/dễ và chuỗi
+// kế hoạch qua các ngày được bổ sung sau.
 //
-// Build : clang++ -std=c++17 -O3 -march=native -pthread -o hexudon hexudon.cpp
-// Chạy  :
-//   ./hexudon kinds <problem.txt> [--day-ms 300] [--threads 12] [--maxref 2]
-//        -> mô phỏng cả trận cho MỌI cấu hình xe tiếp tế (song song), xếp hạng theo luật thắng
-//   ./hexudon solve <problem.txt> <out_plan.txt> [--kinds 0,1,0,0,0] [--day-ms 4000]
-//        [--threads 12] [--horizon 2] [--seed 1] [--restarts 1]
-//   ./hexudon check <problem.txt> <plan.txt>   -> mô phỏng chính xác 1 plan, in điểm
+// Build: bash build.sh (trên Windows bắt buộc -static và -Wa,-muse-unaligned-vector-move, xem build.sh)
+// Các chế độ:
+//   kinds <problem.txt> [--day-ms 300] [--maxref 2]   mô phỏng cả trận cho mọi cấu hình xe tiếp tế, xếp theo luật thắng
+//   solve <problem.txt> <out_plan.txt> [--kinds ...]   tối ưu cả trận offline (Practice một đội)
+//   check <problem.txt> <plan.txt>                     mô phỏng chính xác một plan và in điểm
+//   prep, day, pick, pairs                             dùng khi thi, do client Python gọi (mô tả trong hàm main)
 //
-// Luật mô phỏng (đối chiếu với simulator đã khớp server chính thức):
-//   - di chuyển: tốn stepCost(ô đang đứng) bước, đến ô mới khi xong; xăng trừ lúc HOÀN TẤT bước đi
-//   - thứ tự mỗi step: trừ xăng -> di chuyển -> thu udon (theo số thứ tự xe) -> tiếp xăng (cùng ô) -> đếm traffic
-//   - thu udon ở mọi frame t>=1 (kết thúc ngày trên spot => sáng hôm sau được +1)
+// Luật mô phỏng (đã đối chiếu với máy chủ chính thức):
+//   - di chuyển tốn stepCost(ô đang đứng) bước, tới ô mới khi xong; xăng trừ lúc hoàn tất bước đi
+//   - thứ tự mỗi step: trừ xăng, di chuyển, thu udon (theo số thứ tự xe), tiếp xăng (cùng ô), đếm traffic
+//   - thu udon ở mọi frame t>=1 (kết thúc ngày trên spot thì sáng hôm sau được thêm 1)
 //   - trạng thái đường: tổng "stay" 2 ngày trước so với busy*players / jammed*players
 
 #include <algorithm>
@@ -39,7 +41,7 @@
 using namespace std;
 
 // ============================================================ bitset cỡ cố định (spot/loại)
-// NW từ 64 bit: NW=1 -> tối đa 64 spot/loại (nhanh nhất), NW=4 -> 256. Biên dịch -DNW=4 cho bản đồ lớn.
+// Số từ 64 bit của bitset: NW=1 cho tối đa 64 spot/loại (nhanh nhất), NW=4 cho 256. Biên dịch -DNW=4 cho bản đồ lớn.
 #ifndef NW
 #define NW 1
 #endif
@@ -296,7 +298,7 @@ static void pickNodes() {
     }
     sort(sc.begin(), sc.end());
     vector<int> chosen;
-    auto hexd = [&](int a, int b) {  // khoảng cách lục giác (offset -> cube)
+    auto hexd = [&](int a, int b) {  // khoảng cách lục giác (đổi tọa độ offset sang cube)
         auto cube = [&](int p, int& x, int& y, int& z) { int r = p / W, q = p % W; x = q - (r - (r & 1)) / 2; z = r; y = -x - z; };
         int ax, ay, az, bx, by, bz; cube(a, ax, ay, az); cube(b, bx, by, bz);
         // dòng chẵn lệch phải: chuyển "even-r"
@@ -520,31 +522,24 @@ static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int 
     }
     return coveredB.count();
 }
-// --rescue-frac F (mặc định 1 = như cũ): phạt rescue chỉ khi xăng < F × xăng tới ô cuối xe tiếp tế. Hôm sau xe tiếp
-// tế (xăng vô hạn) cũng chạy tới gặp nên nhu cầu thật ~ nửa đường. Port từ hexudon_r (54ac144).
-// Chỉ áp trên đề dễ (--auto 2 chọn easy): mọi số đo là 8 Mock (đều dễ); đề khó giữ ngưỡng đủ để không mất D.
+// --rescue-frac F (thử nghiệm, mặc định 1): chỉ phạt rescue khi xăng < F × xăng cần để tới ô cuối của xe tiếp tế.
+// Chỉ áp dụng trên đề dễ.
 static double g_rescueFrac = 1.0;
 static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setupCommon)
-// --solo-hard 1 (mặc định 0): đề HARD (đặt trước đường) dự đoán tắc như chơi một mình (PLAYERS = 1, bỏ OTHER) dù đề
-// báo players = số đội; phân loại khó/dễ vẫn theo players của đề. 2 = chỉ đề HARD có cặp ngày ngắn liền nhau (cần
-// khung); q3 (HARD, một ngày ngắn lẻ) players 30 giữ D mà hơn Q 13–14. contest_sim 30 đội, map HARD có khung (q1/q4) seed
-// 3/4: players 1 hơn D 3/4 cặp (+1), players 30 hơn Q; đề dễ players 30 hơn Q rõ, D bằng.
+// --solo-hard 1 (thử nghiệm, mặc định 0): đề HARD dự đoán tắc đường như khi chơi một mình (PLAYERS = 1, bỏ OTHER),
+// còn phân loại khó/dễ vẫn theo players của đề. 2: chỉ áp dụng cho đề HARD có cặp ngày ngắn liền nhau.
 static int g_soloHard = 0;
-// --multi-easy N (mặc định 0 = tắt): --auto 2 xếp HARD mà đề báo players ≥ N (trận nhiều đội: lưu lượng chia cho số đội)
-// thì vẫn chơi dễ (horizon 1, không đặt trước đường). Cờ chỉ truyền cho `day`; cpp_bridge.prepare gọi `prep` chỉ với
-// --auto nên client vẫn thấy "hard" và cho đủ ngân sách (daySeconds − lề), đúng nhánh (c) "ép dễ 26 s" của contest_sim.
-// contest_sim 30 đội q1/q3/q4: (c) không kém D ở 8/8 cặp HARD (6 trộn + 2 crowd 29 strong), hơn D 4/8, hơn Q 8/8 (~+29).
+// --multi-easy N (0 = tắt): đề bị --auto 2 xếp HARD nhưng có từ N đội trở lên thì vẫn chơi dễ (horizon 1, không đặt
+// trước đường). Khi nhiều đội, lượt đi của mình chỉ chiếm khoảng 1/N lưu lượng nên đặt trước đường không giữ được D
+// mà vẫn làm giảm Q. Cờ chỉ có tác dụng ở chế độ day; prep vẫn báo "hard" nên client cho đủ ngân sách thời gian.
 static int g_multiEasy = 0;
-// --hard-busy-max K (-1 = tắt): --auto 2 xếp HARD (theo cover) mà busy × players > K thì chơi dễ (horizon 1, không đặt
-// trước đường). Như --multi-easy, chỉ `day` thấy; prep vẫn báo hard nên client cho đủ ngân sách. Mọi map mà HARD giữ D
-// solo đều busy ≤ 2 (m28_q1/gen_p28_1/gen_shortpair_1 busy 1; m28_q4/gen_shortpair_0/gen_lowfuel_1 busy 2); m28_q3 (busy 4,
-// cover 0,79) chỉ 3–10 ô đông nên đặt trước đường tốn Q. Practice thật Q3 (29/11, K 3): 492/496/489/491 vs HARD 475±4.
+// --hard-busy-max K (-1 = tắt): đề bị xếp HARD mà busy × players > K thì chơi dễ như --multi-easy. Ngưỡng đông cao
+// thì ít ô thật sự bị đông, đặt trước đường chỉ làm mất Q.
 static int g_hardBusyMax = -1;
-// --chain 1 (mặc định 0 = tắt): carry/warm mang CẢ chuỗi kế hoạch ngày d+1..d+L của nút beam tốt nhất
-// (trước: chỉ ngày d+1 cùng đuôi horizon của nó). Hôm sau, khi trạng thái khớp dự đoán, thêm một ứng viên "nguyên văn"
-// (chạy đúng kế hoạch carry, không tìm) ở gốc và ở mỗi tầng beam, và luôn giữ một nút thuộc chuỗi này trong beam:
-// D mà hôm qua đã thấy không thể tụt chỉ vì lần tìm hôm nay không gặp lại. Lý do: Practice Q4 lượt 0518 ngày 2 thấy
-// chuỗi 128 (ngày 3–5 đủ 32), ngày 3 cả hai máy chỉ còn 127 (ngày 5 mất 1); Q1 lượt 0518 ngày 6 (92 -> 91).
+// --chain 1 (0 = tắt): carry/warm mang cả chuỗi kế hoạch ngày d+1..d+L của nút beam tốt nhất, thay vì chỉ ngày d+1.
+// Hôm sau, khi trạng thái khớp dự đoán, kế hoạch nguyên văn của chuỗi được thêm làm ứng viên ở gốc và ở mỗi tầng beam,
+// và beam luôn giữ một nút thuộc chuỗi. Nhờ vậy số loại mà hôm qua đã tìm thấy không bị mất chỉ vì lần tìm hôm nay
+// không gặp lại.
 static int g_chain = 0;
 static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
 static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
@@ -564,7 +559,7 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, uno
         if (spotAt[nodeCell[e.pNode[p]]] >= 0) v += C.w.spotEnd;
         v += C.w.fuelKeep * e.pFuel[p];
         if (C.w.fuelShort > 0 && C.NR > 0 && C.nextS > 0) {
-            // thiếu xăng cho cả ngày sau -> ngày đó phải vòng đi nạp (đắt nhất khi ngày sau ngắn)
+            // thiếu xăng cho cả ngày sau thì ngày đó phải vòng đi nạp (đắt nhất khi ngày sau ngắn)
             int need = min(FUEL, (int)(C.nextS * g_fuelRate + 0.5));
             if (e.pFuel[p] < need) v -= C.w.fuelShort * (need - e.pFuel[p]);
         }
@@ -1105,7 +1100,7 @@ static vector<vector<int>> partitionSpots(const Tables& tb, int P, uint64_t seed
 }
 // Phủ loại: chọn một spot đại diện cho mỗi loại rồi chia thành P đường (xuất phát tự do), cực tiểu đường dài nhất.
 // Đây là số bước một ngày cần để mỗi loại có ít nhất một xe ghé (đường thông, SA nên là ước lượng trên của tối ưu).
-// iters > 0: dừng theo số vòng lặp (kết quả không phụ thuộc máy bận/rảnh); iters = 0: theo đồng hồ ms như cũ.
+// iters > 0: dừng theo số vòng lặp (kết quả không phụ thuộc máy bận/rảnh); iters = 0: dừng theo đồng hồ ms.
 static int coverRun(const Tables& tb, int P, uint64_t seed, double ms, long iters, long* itersDone) {
     mt19937_64 rng(seed);
     auto rnd = [&](int n) { return (int)(rng() % (uint64_t)n); };
@@ -1161,8 +1156,8 @@ static int coverRun(const Tables& tb, int P, uint64_t seed, double ms, long iter
     if (itersDone) *itersDone = it;
     return (int)(best / 1000);
 }
-// Makespan phủ mọi loại: restarts lượt SA độc lập (seed khác nhau, chạy song song), lấy nhỏ nhất. Một lượt theo đồng hồ
-// dao động 51–56 ngay quanh ngưỡng HARD (Practice Q2: 0.75 × 74 = 55.5) và tăng khi máy bận (lượt thật 61) -> xếp nhầm.
+// Makespan phủ mọi loại: chạy restarts lượt SA độc lập (seed khác nhau, song song) rồi lấy nhỏ nhất. Một lượt chạy theo
+// đồng hồ dao động mạnh quanh ngưỡng HARD và tăng khi máy bận, nên dễ xếp nhầm khó/dễ.
 static int coverMakespan(const Tables& tb, int P, uint64_t seed, double ms, long iters = 0, int restarts = 1) {
     restarts = max(1, restarts);
     vector<int> r(restarts);
@@ -1256,10 +1251,8 @@ static vector<float> nextDayValue(const Tables& tb, int S) {
     return out;
 }
 
-// --hshort 3: ngày ngay trước ngày ngắn (< --hshort-frac × số bước TB, mặc định 0,6) trên đề dễ (horizon 1), lượt sinh gốc
-// chia đôi: nửa thời gian horizon 1 như thường + nửa horizon 2 (lập cùng ngày mai, đổi ít suất hôm nay lấy vị trí cuối
-// tốt cho ngày ngắn), gộp gốc theo sig rồi beam nhìn trước chọn. Đề khó (horizon 2) không đổi. Mặc định tắt (0).
-// Đo (hexudon_r, 8 Mock cả trận 6 s): judge-node 5 luồng 6 lượt TB +8 Q/trận, dao động hẹp hơn; laptop 7 luồng xem commit.
+// --hshort 3 (thử nghiệm, mặc định 0 = tắt): trên đề dễ, ngày ngay trước ngày ngắn (< --hshort-frac × số bước trung bình)
+// dành nửa lượt sinh gốc cho horizon 2 (lập cùng ngày mai) để chọn vị trí cuối ngày tốt cho ngày ngắn.
 static int g_hShort = 0;
 static double g_hFrac = 0.6;
 static bool nextIsShort(int d, double frac) {
@@ -1605,31 +1598,27 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         if (!mf.empty()) { ifstream f(mf); string tag; int v, m; if (f >> tag >> v >> m && tag == "mode") { hard = v; mk = m; } }
         if (hard < 0) {
             Tables t0; buildTables(t0, vector<uint8_t>(NC, 0), opt.threads);
-            // 8 lượt × 500k vòng (≈ 400 ms/lượt khi rảnh), lấy min: tất định, không phụ thuộc tải. Bộ map: chỉ đổi 3 map
-            // vốn lật dễ/khó giữa các lần (m28_q2, m28_q5, gen_eight_0 -> luôn dễ); mọi map khó vẫn HARD.
+            // 8 lượt × 500k vòng (khoảng 400 ms/lượt khi máy rảnh), lấy min: kết quả tất định, không phụ thuộc tải máy.
             mk = coverMakespan(t0, cm.NP, opt.seed * 17 + 3, opt.coverMs, opt.coverIters, opt.coverRestarts);
             hard = (mk > opt.coverFrac * minS || BUSY * PLAYERS <= opt.hardBusy) ? 1 : 0;
             if (!mf.empty()) { ofstream f(mf); f << "mode " << hard << " " << mk << "\n"; }
         }
-        fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d -> %s\n", mk, minS, (double)mk / minS,
+        fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d, chọn %s\n", mk, minS, (double)mk / minS,
                 BUSY * PLAYERS, hard ? "HARD" : "easy");
         g_easyMode = !hard;
         if (hard && g_multiEasy > 0 && PLAYERS >= g_multiEasy) {
             hard = 0;
-            fprintf(stderr, "  multi-easy: players %d >= %d -> easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
+            fprintf(stderr, "  multi-easy: players %d >= %d, chơi easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
         }
         if (hard && g_hardBusyMax >= 0 && BUSY * PLAYERS > g_hardBusyMax) {
             hard = 0;
-            fprintf(stderr, "  hard-busy-max: busy x players %d > %d -> easy (horizon 1, no road reservation)\n",
+            fprintf(stderr, "  hard-busy-max: busy x players %d > %d, chơi easy (horizon 1, không đặt trước đường)\n",
                     BUSY * PLAYERS, g_hardBusyMax);
         }
         if (hard) { opt.reserve = true; opt.horizon = 2; }
         else { opt.reserve = false; opt.horizon = 1; }
     } else if (opt.autoMode) {
-        // Luôn HARD (đặt trước đường, horizon 2), có hay không có khung cặp ngày. Đo 1 lượt day 25 s/ngày, 7 luồng,
-        // không khung: m28_q1/gen_p28_0/gen_p28_1/m28_q4 × 4 seed tổng D 5065 vs dễ 5050 (9 hơn, 2 thua, 5 hoà);
-        // gen_lowfuel_1 +3,5 D, gen_old_0 +0,5, edge_na8_d7_s45 và gen_small_0 hoà (2 seed). U max mọi lượt.
-        // Đổi lại Q thấp hơn ~6–23/map; vì xếp U→D→Q nên D quyết định. Có khung: Q4 320 vs dễ 317–318.
+        // --auto 1: luôn HARD (đặt trước đường, horizon 2), có hay không có khung cặp ngày.
         opt.reserve = true;
         opt.horizon = 2;
         fprintf(stderr, "  auto: HARD (%s khung cặp ngày)\n", frames.empty() ? "không" : "có");
@@ -1638,7 +1627,7 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
     for (int d = 1; d + 1 < D; d++) if (isShort(d, opt) && isShort(d + 1, opt)) shortPair = true;
     if ((g_soloHard == 1 || (g_soloHard == 2 && shortPair)) && opt.reserve && PLAYERS > 1) {
         // estimateOthers đã chạy trước setupCommon: xoá OTHER để statusFrom chỉ tính lượt của mình so với busy × 1.
-        fprintf(stderr, "  solo-hard: players %d -> 1 cho dự đoán tắc\n", PLAYERS);
+        fprintf(stderr, "  solo-hard: dự đoán tắc với players 1 thay cho %d\n", PLAYERS);
         PLAYERS = 1;
         OTHER.clear();
     }
@@ -1744,11 +1733,11 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         g_lookL = 0; g_lookD = roots[bk].Dsum - root.Dsum; g_lookQ = roots[bk].Qsum - root.Qsum;
         g_anytime(roots[bk]);
     }
-    // phần vượt mức cố định của mỗi lần mở rộng (dựng bảng, mô phỏng): đo được thì trừ khi chia ngân sách
-    // Lượt gốc vượt giờ phần lớn là chi phí một lần (dựng bảng, máy bận): chặn 200 ms, nếu không máy ít luồng/quá tải
-    // tính per < 50 rồi bỏ beam và trả bài ở ~45% ngân sách. Vòng beam vẫn tự tăng ovh nếu từng lần mở rộng vượt giờ.
+    // Phần vượt mức cố định của mỗi lần mở rộng (dựng bảng, mô phỏng) được trừ khi chia ngân sách. Chặn ở 200 ms vì lượt
+    // gốc vượt giờ chủ yếu do chi phí một lần; không chặn thì máy ít luồng hoặc quá tải sẽ bỏ beam quá sớm. Vòng beam
+    // vẫn tự tăng ovh nếu từng lần mở rộng vượt giờ.
     double ovh = min(200.0, max(0.0, elapsed() - p1ms));
-    // ít ứng viên khác biệt -> sinh thêm bằng seed khác
+    // ít ứng viên khác biệt thì sinh thêm bằng seed khác
     for (int extra = 1; L > 0 && (int)roots.size() < 2 && extra <= 2; extra++) {
         double left = budget - elapsed();
         if (left < budget * 0.45 + ovh) break;
@@ -1762,8 +1751,8 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     int bestRoot = 0;
     if (L == 0) for (int i = 1; i < (int)roots.size(); i++) if (roots[i].key > roots[bestRoot].key) bestRoot = i;
     string info;
-    // Mọi gốc trùng nhau: beam không có gì để chọn, trước đây trả về ngay và bỏ không ~35% ngân sách.
-    // Dùng nốt thời gian cho một lần tìm nữa (salt khác) rồi lấy gốc có key tốt nhất, không chạy beam.
+    // Mọi gốc trùng nhau: beam không có gì để chọn, nên dùng nốt thời gian cho một lần tìm nữa (salt khác)
+    // rồi lấy gốc có key tốt nhất, không chạy beam.
     bool single = false;
     if (L > 0 && roots.size() < 2) {
         single = true;
@@ -1822,7 +1811,6 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
                 else next.resize(opt.rbeam);
             }
             // tầng này không giữ thêm nút chuỗi thì trả lại chỗ dành sẵn, để thời gian chia cho các nút thật
-            // (trước 29/11: chỗ thừa dồn ra cuối, lượt mở rộng cuối chỉ được ~1/3 phần, phí ~15% ngân sách)
             if (extra && lv < L && (int)next.size() <= opt.rbeam) expansions--;
             nodes = std::move(next);
             g_lookL = lv;
@@ -1890,7 +1878,7 @@ static MatchResult runMatch(const vector<int>& kinds, const RunOpt& opt0) {
             beam.push_back(std::move(chosen));
             continue;
         }
-        // ---------- beam thường (B=1 là chạy cuốn chiếu đơn; B>1 là beam cả trận — KHÔNG hợp lệ khi thi)
+        // ---------- beam thường (B=1 là chạy cuốn chiếu đơn; B>1 là beam cả trận, chỉ dùng offline vì không hợp lệ khi thi)
         vector<MState> children;
         for (size_t bi = 0; bi < beam.size(); bi++) {
             auto ch = expandState(cm, beam[bi], d, opt, budget / beam.size(), M, bi);
@@ -2023,7 +2011,7 @@ static DayInput readDayInput(const char* path) {
     return in;
 }
 // Ước lượng lượt đứng mỗi ngày của đội khác trên từng ô đường: trạng thái máy chủ cho biết khoảng của tổng
-// (mình + đội khác, 1–2 ngày), trừ phần của mình. Khoảng "thông" lấy cận dưới (đa số ô đường vắng),
+// (mình + đội khác, 1-2 ngày), trừ phần của mình. Khoảng "thông" lấy cận dưới (đa số ô đường vắng),
 // "đông" lấy giữa khoảng, "tắc" lấy cận dưới.
 static void estimateOthers(int d, const vector<uint8_t>& st, const vector<int>& s1, const vector<int>& s2) {
     OTHER.clear();
@@ -2173,7 +2161,7 @@ int main(int argc, char** argv) {
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
     opt.coverMs = stod(arg(argc, argv, "--cover-ms", "400"));
-    opt.coverIters = stol(arg(argc, argv, "--cover-iters", "500000"));  // 0 = theo đồng hồ --cover-ms (cũ, dao động)
+    opt.coverIters = stol(arg(argc, argv, "--cover-iters", "500000"));  // 0 = dừng theo đồng hồ --cover-ms
     opt.coverRestarts = stoi(arg(argc, argv, "--cover-restarts", "8"));
     opt.hardBusy = stoi(arg(argc, argv, "--hard-busy", "2"));
     opt.polishMs = stod(arg(argc, argv, "--polish", "0"));
@@ -2222,12 +2210,12 @@ int main(int argc, char** argv) {
     if (mode == "day") {
         // hexudon day problem.txt state.txt out.txt --budget-ms 24000 --threads 8 [--auto 1] [--cache f] [--warm f] [cờ beam]
         // Ghi out.txt: "kinds ...", "score <loại hôm nay> <phần hôm nay>", "look L D Q", NA dòng lệnh, "stay p:c p:c ..."
-        // (lượt đứng trên ô đường của đội mình hôm nay: đưa vào stay1 của ngày mai). Lỗi -> mã thoát khác 0, không ghi file.
+        // (lượt đứng trên ô đường của đội mình hôm nay: đưa vào stay1 của ngày mai). Khi lỗi thì trả mã thoát khác 0, không ghi file.
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
         string warmFile = arg(argc, argv, "--warm", "");
-        // --warm-alt p1,p2,... (mặc định rỗng = như cũ): --warm không khớp trạng thái thì thử lần lượt các file này
-        // (chỉ đọc; vẫn ghi vào --warm). Hai máy: bài được nộp hôm qua có thể là của máy kia, nên A thử warm của bài B
-        // hôm qua, B thử warm của A và của run B tốt nhất hôm qua -> chuỗi (--chain) không đứt khi A/B luân phiên.
+        // --warm-alt p1,p2,...: --warm không khớp trạng thái thì thử lần lượt các file này (chỉ đọc; vẫn ghi vào --warm).
+        // Khi chạy hai máy, bài được nộp hôm qua có thể là của máy kia, nên mỗi máy thử thêm warm của máy kia để chuỗi
+        // kế hoạch (--chain) không bị đứt.
         string warmAlt = arg(argc, argv, "--warm-alt", "");
         opt.verbose = true;
         {   // --pair-wait f: khung cặp ngày ngắn do máy B gửi sang; có file (hợp lệ) thì nạp ở lần gọi này
@@ -2395,7 +2383,7 @@ int main(int argc, char** argv) {
             if (fabs(meanD[a] - meanD[b]) > 1e-9) return meanD[a] > meanD[b];
             return meanQ[a] > meanQ[b];
         });
-        printf("rank  kinds       ok distinct  bestD bestQ  (mean D/Q over %d reps) <- xếp theo trung bình\n", reps);
+        printf("rank  kinds       ok distinct  bestD bestQ  (mean D/Q over %d reps), xếp theo trung bình\n", reps);
         for (size_t oi = 0; oi < order.size(); oi++) {
             int c = order[oi];
             auto& r = bestPer[c];
@@ -2405,7 +2393,6 @@ int main(int argc, char** argv) {
                    meanD[c], meanQ[c], r.ok ? "" : r.err.c_str());
         }
         // Không đội hình nào chạy xong lượt nào (máy bận lúc dựng bảng): không in "best" để client dùng bộ chọn Python.
-        // Trước đây thứ tự khi mọi cnt = 0 là tuỳ ý và từng in "best 0,0,0,0,0" (toàn tuần tra, không xe tiếp tế).
         if (!order.empty() && cnt[order[0]] > 0) {
             printf("best ");
             for (int i = 0; i < NA; i++) printf("%s%d", i ? "," : "", cands[order[0]][i]);
@@ -2453,7 +2440,7 @@ int main(int argc, char** argv) {
             RunOpt o = opt; o.seed = opt.seed + r * 101;
             fprintf(stderr, "restart %d seed %llu\n", r, (unsigned long long)o.seed);
             MatchResult m = runMatch(kinds, o);
-            fprintf(stderr, "  => ok %d distinct %d D %d Q %d %s\n", m.ok, m.distinct, m.D, m.Q, m.err.c_str());
+            fprintf(stderr, "  kết quả: ok %d distinct %d D %d Q %d %s\n", m.ok, m.distinct, m.D, m.Q, m.err.c_str());
             if (best.kinds.empty() || m.better(best)) best = m;
         }
         writePlan(argv[3], best);

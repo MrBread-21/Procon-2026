@@ -280,14 +280,14 @@ class MatchRunner:
         alive = watch.alive()
         if alive != getattr(self, '_peer_alive', None) and watch.settled():
             print(f'Ngày {day+1}: ' + ('máy B đang chạy (có nhịp tim).' if alive else
-                  'KHÔNG thấy nhịp tim máy B -> máy A chạy như một máy.'), flush=True)
+                  'KHÔNG thấy nhịp tim máy B, máy A chạy như một máy.'), flush=True)
             self._peer_alive = alive
         if (not alive and watch.settled() and deadline is not None and not self.cpp.get('single')
                 and getattr(self, 'pair_worker', None) is None and 'types' in self.journal):
             seconds = self.config.get('daySeconds') or [30.]*len(self.config['daySteps'])
             today_end = deadline
             self.start_pair_worker(self.journal['types'], lambda d: today_end + sum(seconds[day+1:d]),
-                                   f'Ngày {day+1}: máy B mất -> máy A tự tính khung cặp ngày ngắn còn lại.')
+                                   f'Ngày {day+1}: máy B mất, máy A tự tính khung cặp ngày ngắn còn lại.')
         return alive
 
     def select(self, board, remote, started):
@@ -350,7 +350,7 @@ class MatchRunner:
                 opening = deadline
                 self.start_pair_worker(kinds, lambda d: opening + sum(seconds[:d]),
                                        'Một máy: tính khung cặp ngày ngắn trong nền.' if self.cpp.get('single') else
-                                       'KHÔNG thấy nhịp tim máy B lúc chọn xe xong -> máy A tự tính khung (một máy); '
+                                       'KHÔNG thấy nhịp tim máy B lúc chọn xe xong, máy A tự tính khung (một máy); '
                                        'vẫn nhận bài máy B nếu nó chạy lại.')
             elif self.cpp.get('single') and deadline is None:
                 # Practice không có hạn ngày: tính khung mọi cặp ngày ngắn trước ngày 1 bằng toàn bộ luồng (đúng
@@ -824,7 +824,7 @@ class MatchRunner:
         write_json(self.folder/f'day_{day+1:02d}_output.txt', better)
         self.save()
         source = f', bài máy {info["source"]}' if info.get('source') else ''
-        print(f'Ngày {day+1}: nộp lại bài tốt hơn sau hai ngày {info["submitted_value"]} -> '
+        print(f'Ngày {day+1}: nộp lại bài tốt hơn sau hai ngày {info["submitted_value"]} thành '
               f'{info["best_value"]} (phạt đường {info["weights"]}{source}).', flush=True)
 
 
@@ -1003,7 +1003,7 @@ def main():
             print(f'Không đọc được danh sách trận ({error}); dùng nguyên ID đã nhập.',flush=True)
             resolved=game_id
         if resolved!=game_id:
-            print(f'Câu {game_id} -> game_id {resolved}',flush=True)
+            print(f'Câu {game_id} có game_id {resolved}',flush=True)
         game_id=resolved
     team=str(args.team or api.team_id or '')
     if ':' in game_id and game_id.rsplit(':',1)[1]!=team:

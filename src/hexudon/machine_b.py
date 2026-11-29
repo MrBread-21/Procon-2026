@@ -370,7 +370,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
                          runs=1 if busy.is_set() else args.portfolio_runs,
                          warm_alts=[warm_a] if warm_a.exists() else [])
         if score:
-            log(f"Portfolio ngày {day + 1}: {score}, {budget:.1f} s, {threads} luồng -> {dest / peer_name(day)}.")
+            log(f"Portfolio ngày {day + 1}: {score}, {budget:.1f} s, {threads} luồng, đã ghi {dest / peer_name(day)}.")
         else:
             log(f"Portfolio ngày {day + 1}: solver không có bài.")
         day += 1

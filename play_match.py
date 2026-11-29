@@ -1,4 +1,4 @@
-"""Chạy trận từ ID: python play_match.py ID --algorithm greedy."""
+"""Chạy một trận từ ID: python -X utf8 play_match.py <game_id> --algorithm cpp (xem --help)."""
 
 from pathlib import Path
 import sys
