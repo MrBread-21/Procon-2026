@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 
-from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, ROOT, binary_for, easy_cap, pair_env, pair_files, pair_name, peer_name,
+from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
                          peer_warm_name, saved_mode, short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
 
@@ -357,7 +357,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
         if args.easy_seconds and saved_mode(dest) == "easy":
             # Đề dễ: máy A chốt bài khi C++ của nó xong (~easy_seconds sau khi ghi state_XX.txt). Bài máy B phải có
             # trước lúc đó, không thì bị bỏ; tính từ lúc thấy file (không dùng mtime: đồng hồ hai máy có thể lệch).
-            cap = easy_cap(config, day, args.easy_seconds, args.short_seconds)  # ngày trước ngày ngắn: như máy A
+            cap = args.easy_seconds
             if opening is not None:
                 cap = max(cap, opening - .3)
             budget = min(budget, cap - EASY_SLACK - (time.monotonic() - seen))
@@ -404,9 +404,6 @@ def main():
                              "giây (bằng --cpp-easy-seconds của client); 0 (mặc định) = luôn chạy tới sát hạn ngày")
     parser.add_argument("--flags", default="",
                         help="Cờ solver day cho portfolio (rỗng = DEFAULT_FLAGS); phải giống --cpp-flags của máy A")
-    parser.add_argument("--short-seconds", type=float, default=0.0,
-                        help="Đề dễ: ngày ngay trước ngày ngắn máy A chạy chừng này giây (bằng --cpp-short-seconds "
-                             "của client); 0 = tắt")
     parser.add_argument("--practice", action="store_true",
                         help="Practice (không tính giờ, máy chủ báo hạn ngày 0): lập bài theo daySeconds của config, "
                              "không tính khung cặp ngày (máy A --single-machine tự tính trước ngày 1)")

@@ -2,7 +2,6 @@
 
 import argparse
 import dataclasses
-from copy import deepcopy
 from functools import partial
 import os
 import hashlib
@@ -18,17 +17,13 @@ from .model import Agent, Board, State
 from .planner import plan_day
 from .simulator import simulate_day
 from .team_selection import select_types
-from .tour import AnytimeSession, plan_key, reaches_bound, warm_up
-from .two_day import TwoDaySession
-from .cpp_bridge import (CppSession, PairWorker, PeerWatch, auto_of, binary_for, easy_cap, pick_kinds, prepare,
+from .tour import plan_key, reaches_bound, warm_up
+from .cpp_bridge import (CppSession, PairWorker, PeerWatch, auto_of, binary_for, pick_kinds, prepare,
                          saved_mode, state_text)
 
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINTS = {'practice': '/api/game/practice/actions', 'timed': '/api/game/actions'}
-# Trận tính giờ: kiểm tra bài tốt nhất mỗi CHECK_EVERY giây; nộp lại giữa ngày cách nhau ít nhất
-# MIN_GAP giây, tối đa MID_SUBMITS lần (cùng bài nhanh và bài cuối: tối đa 5 lần nộp/ngày).
-CHECK_EVERY, MIN_GAP, MID_SUBMITS = 2.0, 5.0, 3
 PRACTICE_PAIR_SECONDS = 240.0  # Practice một máy (--single-machine): giây tính khung mỗi cặp ngày ngắn trước ngày 1
 CPP_MARGIN = 2.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST; máy chủ thi qua LAN)
 EARLY_MIN = 2.0  # cửa sổ chọn xe còn ít hơn chừng này giây sau prep thì không chạy sớm solver ngày 1
@@ -96,37 +91,10 @@ def predict(board, state, algorithm, seconds, workers=1, seed=0, parallel_object
     if algorithm == 'cpp':
         # Solver C++ chạy qua CppSession; khi được gọi trực tiếp (dự phòng) thì dùng tour Python.
         algorithm = 'tour'
-    if algorithm != 'rollout':
-        plan = plan_day(board, state, board.day_steps[state.day], algorithm, seconds, workers=workers,
-                        seed=seed, parallel_objective=parallel_objective)
-        return plan.actions, {'algorithm': algorithm, 'fallback': plan.fallback,
-                              'searches': plan.searches, 'parallel': plan.details}
-    deadline = time.monotonic() + seconds
-    # Luôn tạo một kế hoạch khả thi trước; không dùng giả định tương lai để kiểm tra ngày hiện tại.
-    candidates = []
-    for strategy in ('greedy', 'lookahead'):
-        remaining = deadline - time.monotonic()
-        if remaining <= .02:
-            break
-        plan = plan_day(board, state, board.day_steps[state.day], strategy, min(2., remaining * .25))
-        candidates.append((strategy, plan.actions))
-    best_actions = candidates[0][1] if candidates else [[-board.day_steps[state.day]] for a in state.agents]
-    best_score, source = None, 'greedy'
-    for name, actions in candidates:
-        current = deepcopy(state)
-        first = True
-        while current.day < len(board.day_steps) and time.monotonic() < deadline:
-            steps = board.day_steps[current.day]
-            commands = actions if first else plan_day(board, current, steps, 'greedy',
-                                                       min(.1, max(0, deadline-time.monotonic()))).actions
-            checked = simulate_day(board, current, commands, steps)
-            if not checked.valid:
-                break
-            current, first = checked.state, False
-        if current.day == len(board.day_steps) and (best_score is None or current.score() > best_score):
-            best_score, best_actions, source = current.score(), actions, name
-    return best_actions, {'algorithm': 'rollout', 'selected': source,
-                          'predicted_score': best_score, 'future_assumption': 'one_team'}
+    plan = plan_day(board, state, board.day_steps[state.day], algorithm, seconds, workers=workers,
+                    seed=seed, parallel_objective=parallel_objective)
+    return plan.actions, {'algorithm': algorithm, 'fallback': plan.fallback,
+                          'searches': plan.searches, 'parallel': plan.details}
 
 
 class MatchRunner:
@@ -134,7 +102,7 @@ class MatchRunner:
                  seconds=20., reserve=4., selection_seconds=8., roles='auto', kinds=None,
                  poll=1., dry_run=False, inspect=False, max_days=None, clock=time,
                  predictor=predict, team_id=None, resubmit=True, workers=1, seed=0,
-                 parallel_objective="lookahead", two_day=True, cpp=None):
+                 parallel_objective="lookahead", cpp=None):
         self.api, self.game_id, self.folder = api, game_id, Path(folder)
         self.team_id = str(team_id or api.team_id or '')
         if not self.team_id:
@@ -145,11 +113,9 @@ class MatchRunner:
         self.max_days, self.clock, self.predictor = max_days, clock, predictor
         # seconds/selection_seconds = None: lấy theo daySeconds/agent_selection_time_limit của config.
         self.resubmit, self.config = resubmit, {}
-        # workers > 1 với tour: một phiên tìm kiếm cho cả ngày, nộp nhanh rồi lấy bài cuối.
+        # session: phiên solver C++ đang chạy cho ngày hiện tại (bài nộp lại lấy từ đây).
         self.workers, self.session = workers, None
         self.seed, self.parallel_objective = seed, parallel_objective
-        # two_day: tìm bài nộp lại bằng TwoDaySession (chọn theo điểm sau ngày mai) thay cho AnytimeSession.
-        self.two_day = two_day
         # cpp: {'bin', 'threads', 'flags'} cho --algorithm cpp (solver C++ chạy song song với bài nộp nhanh).
         self.cpp = cpp or {}
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -180,30 +146,6 @@ class MatchRunner:
                 if method!='GET' or attempt==2:
                     raise
             self.clock.sleep(self.poll)
-
-    def submit_if_better(self, board, state, day, entry, candidate, deadline, mode, label):
-        """Nộp `candidate` nếu simulator xác nhận tốt hơn bài đã nộp; True khi máy chủ đã nhận."""
-        old_key = plan_key(board, state, entry['actions'], objective=self.parallel_objective)
-        new_key = plan_key(board, state, candidate, objective=self.parallel_objective)
-        if new_key is None or old_key is not None and new_key <= old_key:
-            return False
-        if deadline is not None and deadline-self.clock.monotonic() <= .5:
-            return False
-        try:
-            response = self.request('POST', ENDPOINTS[mode],
-                                    {'game_id': self.game_id, 'day': day, 'actions': candidate}, deadline)
-        except (APIError, URLError, TimeoutError, OSError) as error:
-            print(f'Ngày {day+1}: nộp lại ({label}) lỗi ({error}); máy chủ giữ bài trước.', flush=True)
-            return False
-        checked = simulate_day(board, state, candidate, board.day_steps[day])
-        entry.update(actions=candidate, response=response)
-        entry.setdefault('resubmits', []).append({'label': label, 'key': new_key})
-        self.journal.update(brands=sorted(checked.state.brands), daily_sum=checked.state.daily_sum,
-                            road_history=checked.state.road_history)
-        write_json(self.folder/f'day_{day+1:02d}_output.txt', candidate)
-        self.save()
-        print(f'Ngày {day+1}: nộp lại ({label}) bài tốt hơn {old_key} thành {new_key}.', flush=True)
-        return True
 
     def check_token(self, config):
         """Dừng trước khi chọn vai trò nếu token sẽ hết hạn trước khi trận kết thúc."""
@@ -493,42 +435,14 @@ class MatchRunner:
                 actions = None
                 if self.algorithm=='cpp':
                     actions, metrics, budget = self.start_cpp(board, state, day, budget, staged, mode, deadline)
-                if actions is None and staged and self.algorithm=='tour' and self.two_day:
-                    # Các phương án chạy trong nhóm tiến trình suốt ngày; bài nộp nhanh lập trong tiến trình
-                    # chính (một tiến trình) để không xếp hàng sau các phương án và trễ bài đầu tiên.
-                    try:
-                        self.session = TwoDaySession(board, state, board.day_steps[day], budget, self.workers,
-                                                     keep_traffic=(mode=='timed'))
-                    except Exception as error:
-                        print(f'Không khởi động được phiên hai ngày ({error}); dùng cách cũ.', flush=True)
-                        self.session = None
-                    if self.session is not None:
-                        quick = min(budget, max(3., .15*budget))
-                        try:
-                            plan = plan_day(board, state, board.day_steps[day], 'tour', quick)
-                            actions, metrics = plan.actions, {'algorithm': 'tour', 'two_day': True}
-                        except Exception as error:
-                            print(f'Planner lỗi ({error}); dùng Greedy.', flush=True)
-                            actions = plan_day(board, state, board.day_steps[day], 'greedy', min(quick, 2.)).actions
-                            metrics = {'algorithm': 'greedy', 'two_day': True}
-                        budget = quick
-                if actions is None and staged and self.algorithm=='tour' and self.workers>1:
-                    # Nộp nhanh sau 2-5 giây; các tiến trình tối ưu tiếp tới hết ngân sách.
-                    quick = min(5., max(2., .12*budget))
-                    # Các tiến trình gửi kế hoạch mỗi 2 giây để nộp lại ngay khi có bài tốt hơn.
-                    self.session = AnytimeSession(board, state, board.day_steps[day], budget, quick,
-                                                  self.workers, every=CHECK_EVERY, seed=self.seed,
-                                                  objective=self.parallel_objective)
-                    actions, metrics, budget = self.session.quick(), {'algorithm': 'tour', 'anytime': True}, quick
                 if actions is None:
-                    # Phiên song song chưa kịp có bài nhanh: lập nhanh một bài riêng, giữ phiên để lấy bài cuối.
+                    # Không có bài C++: lập bằng planner Python; trận tính giờ thì nộp nhanh rồi tối ưu thêm.
                     if staged:
                         # Nộp sớm một bài an toàn, phần thời gian còn lại dùng để tìm bài tốt hơn.
                         budget = min(budget, max(3., .15*budget))
                     actions, metrics = self.safe_predict(board, state, budget, deadline)
-                if staged and not isinstance(self.session, TwoDaySession) and reaches_bound(board, state, actions):
+                if staged and reaches_bound(board, state, actions):
                     # Đã đạt cận trên của ngày: không thể tốt hơn, nộp một lần để thời gian phản hồi thấp.
-                    # Phiên hai ngày vẫn chạy: bài cùng điểm hôm nay có thể để xe ở vị trí tốt hơn cho ngày mai.
                     staged, self.session = False, None
                 checked = simulate_day(board, state, actions, board.day_steps[day])
                 if not checked.valid:
@@ -619,7 +533,7 @@ class MatchRunner:
             cpp_budget = max(1.0, opening + base - self.clock.monotonic() - self.cpp.get('margin', CPP_MARGIN))
         if not practice and self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
             # Đề dễ: tính tới lúc ngày 1 mở (bài có sẵn nên nộp ngay, thời gian phản hồi gần 0), ít nhất easy_seconds.
-            cap = easy_cap(self.config, 0, self.cpp['easy_seconds'], self.cpp.get('short_seconds') or 0.)
+            cap = self.cpp['easy_seconds']
             cpp_budget = min(cpp_budget, max(cap, opening - self.clock.monotonic() - .3))
         threads = self.cpp.get('threads', 8)
         worker = getattr(self, 'pair_worker', None)
@@ -673,9 +587,7 @@ class MatchRunner:
         if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy' and mode != 'practice':
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
             # Practice không tính thời gian phản hồi (bảng xếp hạng ghi 0 s mọi đội) nên chạy đủ ngân sách.
-            # --cpp-short-seconds: ngày ngay trước ngày ngắn được thêm giờ (mặc định 0 = tắt).
-            cpp_budget = min(cpp_budget, easy_cap(self.config, day, self.cpp['easy_seconds'],
-                                                  self.cpp.get('short_seconds') or 0.))
+            cpp_budget = min(cpp_budget, self.cpp['easy_seconds'])
         peer_wait = self.peer_check(day, deadline)
         threads = self.cpp.get('threads', 8)
         worker = getattr(self, 'pair_worker', None)
@@ -730,31 +642,11 @@ class MatchRunner:
         if budget < 2:
             self.save()
             return
-        if isinstance(self.session, (TwoDaySession, CppSession)):
-            self.improve_two_day(board, state, day, entry, deadline, mode)
+        if isinstance(self.session, CppSession):
+            self.improve_cpp(board, state, day, entry, deadline, mode)
             return
         try:
-            session, self.session = self.session, None
-            if session is not None:
-                # Nộp lại khi có bài tốt hơn: thời gian phản hồi là lúc tìm ra bài tốt nhất chứ không
-                # phải cuối ngân sách. Giới hạn tần suất vì đề cảnh báo gửi quá nhiều có thể bị loại:
-                # cách lần trước ít nhất MIN_GAP giây, tối đa MID_SUBMITS lần giữa ngày; bài cuối luôn
-                # được nộp nếu tốt hơn. Chạm cận trên của ngày thì dừng.
-                last, sent = time.time(), 0
-                for mark in session.marks:
-                    candidate = session.best_until(mark)
-                    if candidate is None or sent >= MID_SUBMITS or time.time()-last < MIN_GAP:
-                        continue
-                    if self.submit_if_better(board, state, day, entry, candidate, deadline, mode, 'giữa ngày'):
-                        last, sent = time.time(), sent+1
-                        if reaches_bound(board, state, candidate):
-                            self.save()
-                            return
-                better, metrics = session.final(), {'algorithm': 'tour', 'anytime': True}
-                if better is None:
-                    better, metrics = self.predictor(board, state, self.algorithm, max(.5, budget-2))
-            else:
-                better, metrics = self.predictor(board, state, self.algorithm, budget)
+            better, metrics = self.predictor(board, state, self.algorithm, budget)
             old_key = plan_key(board, state, entry['actions'], objective=self.parallel_objective)
             new_key = plan_key(board, state, better, objective=self.parallel_objective)
         except Exception as error:
@@ -788,20 +680,20 @@ class MatchRunner:
         self.save()
         print(f'Ngày {day+1}: đã nộp lại bài tốt hơn {old_key} thành {new_key}.', flush=True)
 
-    def improve_two_day(self, board, state, day, entry, deadline, mode):
-        """Nộp lại phương án có điểm sau ngày mai cao hơn bài đã nộp (một lần, nếu còn giờ)."""
+    def improve_cpp(self, board, state, day, entry, deadline, mode):
+        """Nộp lại bài C++ (máy A hoặc máy B) nếu không kém bài nhanh đã nộp (một lần, nếu còn giờ)."""
         session, self.session = self.session, None
         try:
             better, info = session.choose(entry['actions'])
         except Exception as error:
             entry['improve'] = {'error': f'{type(error).__name__}: {error}'[:200]}
             self.save()
-            print(f'Ngày {day+1}: phiên hai ngày lỗi ({error}); giữ bài đã nộp.', flush=True)
+            print(f'Ngày {day+1}: solver C++ lỗi ({error}); giữ bài đã nộp.', flush=True)
             return
         entry['improve'] = {key: (list(value) if isinstance(value, tuple) else value) for key, value in info.items()}
         if better is None:
             self.save()
-            print(f'Ngày {day+1}: không phương án nào hơn bài đã nộp sau hai ngày '
+            print(f'Ngày {day+1}: bài C++ không hơn bài đã nộp '
                   f'({info["submitted_value"]} so với {info["best_value"]}); giữ bài đã nộp.', flush=True)
             return
         if deadline is not None and deadline-self.clock.monotonic() <= .5:
@@ -824,8 +716,8 @@ class MatchRunner:
         write_json(self.folder/f'day_{day+1:02d}_output.txt', better)
         self.save()
         source = f', bài máy {info["source"]}' if info.get('source') else ''
-        print(f'Ngày {day+1}: nộp lại bài tốt hơn sau hai ngày {info["submitted_value"]} thành '
-              f'{info["best_value"]} (phạt đường {info["weights"]}{source}).', flush=True)
+        print(f'Ngày {day+1}: nộp lại bài C++ {info["submitted_value"]} thành {info["best_value"]}{source}.',
+              flush=True)
 
 
 def preflight(api, game_id, folder, workers, reserve, cpp=None):
@@ -922,7 +814,7 @@ def main():
     parser.add_argument('game_id',nargs='?',help='ID trận, ID Practice hoặc tên câu như Q02; có thể nhập khi được hỏi')
     parser.add_argument('--game-id',dest='id_option')
     parser.add_argument('--match',type=int,help='Mã trận chứa câu khi tên câu có ở nhiều trận (xem phan_tich_map.py --danh-sach)')
-    parser.add_argument('--algorithm','--predict',choices=['greedy','lookahead','rollout','tour','cpp'],default='greedy')
+    parser.add_argument('--algorithm','--predict',choices=['greedy','lookahead','tour','cpp'],default='greedy')
     parser.add_argument('--cpp-bin',help='Đường dẫn solver C++ (mặc định cpp/hexudon.exe)')
     parser.add_argument('--cpp-threads',type=int,default=max(1,(os.cpu_count() or 2)-1),
                         help='Số luồng cho solver C++')
@@ -936,9 +828,6 @@ def main():
     parser.add_argument('--cpp-easy-seconds',type=float,default=0.,
                         help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2). Mặc định 0 = đủ ngân sách như '
                              'đề khó, vì xếp hạng theo U, D, Q rồi mới tới thời gian phản hồi')
-    parser.add_argument('--cpp-short-seconds',type=float,default=0.,
-                        help='Đề dễ: ngày ngay trước ngày ngắn (< 0,6 × số bước TB) được chừng này giây thay vì '
-                             '--cpp-easy-seconds (vd. 12; máy B cần --short-seconds bằng giá trị này); 0 = tắt')
     parser.add_argument('--cpp-no-early',action='store_true',
                         help='Không chạy sớm solver ngày 1 trong phần còn lại của cửa sổ chọn xe (mặc định có chạy)')
     parser.add_argument('--practice-selection',type=float,default=0.,
@@ -951,8 +840,6 @@ def main():
                         help='Trần giây lập kế hoạch mỗi ngày; mặc định daySeconds của config trừ --reserve')
     parser.add_argument('--reserve',type=float,default=4.,
                         help='Giây chừa trong mỗi thời hạn để lấy /day, kiểm tra và nộp bài')
-    parser.add_argument('--no-hai-ngay',action='store_true',
-                        help='Tắt chọn bài nộp lại theo điểm sau ngày mai (chọn theo điểm hôm nay)')
     parser.add_argument('--no-resubmit',action='store_true',
                         help='Trận tính giờ: không nộp sớm rồi nộp lại bài tốt hơn')
     parser.add_argument('--selection-seconds',type=float,
@@ -981,7 +868,7 @@ def main():
     workers=args.workers if args.workers is not None else (
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
     cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'margin':args.cpp_margin,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
-         'short_seconds':args.cpp_short_seconds,'early':not args.cpp_no_early,
+         'early':not args.cpp_no_early,
          'practice_selection':args.practice_selection,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:
@@ -1016,7 +903,7 @@ def main():
         poll=args.poll,dry_run=args.dry_run,inspect=args.inspect,max_days=args.max_days,team_id=team,
         predictor=partial(predict,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective),
         resubmit=not args.no_resubmit,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective,
-        two_day=not args.no_hai_ngay,cpp=cpp)
+        cpp=cpp)
     try:
         with run_lock(folder):
             finished = runner.run()

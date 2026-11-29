@@ -46,25 +46,6 @@ class TourTests(unittest.TestCase):
             pos = board.neighbor(pos, direction)
         self.assertEqual((pos, total), (7, steps))
 
-    def test_two_day_session_only_returns_better_valid_plan(self):
-        from hexudon.simulator import simulate_day
-        from hexudon.two_day import TwoDaySession, two_day_value
-        board = line_board(days=(12, 12, 12))
-        state = State.initial(board, [0, 0])
-        steps = board.day_steps[0]
-        idle = [[-steps], [-steps]]
-        session = TwoDaySession(board, state, steps, 4.0, 1)
-        better, info = session.choose(idle)
-        # Đứng yên cả ngày không thu được gì nên phải có phương án tốt hơn, hợp lệ và đúng số bước.
-        self.assertIsNotNone(better)
-        self.assertTrue(simulate_day(board, state, better, steps).valid)
-        self.assertGreater(info["best_value"], info["submitted_value"])
-        self.assertEqual(two_day_value(board, state, better, 0, 0.1, True), simulate_day(board, state, better, steps).state.score())
-        # Bài đã nộp tốt sẵn: chỉ trả phương án khi điểm sau hai ngày cao hơn hẳn.
-        again, info = TwoDaySession(board, state, steps, 4.0, 1).choose(better)
-        if again is not None:
-            self.assertGreater(info["best_value"], info["submitted_value"])
-
     def test_unreachable_leg_is_infinite_and_has_no_directions(self):
         # Cột ao ngăn hai vùng; truy vết trước đây bị lặp ở nút cha -1.
         board = Board([[0, 0, 3, 0, 0] for _ in range(3)], [], [0, 5, 10], [12], 40)

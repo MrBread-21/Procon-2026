@@ -34,20 +34,6 @@ DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
 DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2",
                  "--multi-easy", "5", "--hard-busy-max", "3", "--chain", "1")
 SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
-SHORT_NEXT_FRAC = 0.6  # ngày sau "ngắn": ít hơn 0,6 × số bước trung bình (cùng ngưỡng --hshort-frac của solver)
-
-
-def easy_cap(config, day, easy_seconds, short_seconds=0.0):
-    """Giây cho C++ trên đề dễ ngày `day` (0-based): easy_seconds; ngày ngay trước ngày ngắn được short_seconds nếu lớn hơn.
-
-    Ngày trước ngày ngắn quyết định vị trí xuất phát của ngày ngắn. Thời gian phản hồi là tiêu chí cuối nên có thể
-    đổi vài giây ở 2-3 ngày/trận lấy Q. short_seconds = 0: tắt.
-    """
-    steps = config.get("daySteps") or []
-    if short_seconds and short_seconds > easy_seconds and 0 <= day < len(steps) - 1:
-        if steps[day + 1] < SHORT_NEXT_FRAC * sum(steps) / len(steps):
-            return short_seconds
-    return easy_seconds
 
 
 def state_digest(path):

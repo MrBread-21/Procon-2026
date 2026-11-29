@@ -8,7 +8,7 @@
 - --b-threads 0: chỉ máy A (một máy, --single-machine).
 - Chỉ một client nộp cho mỗi câu; không reset gì (Mock tự reset).
 - --b-ssh dev@judge-node: máy B ở máy khác (không mount được share): chạy machine_b ở đó qua ssh (repo ~/BTL_TTUD),
-  file qua experiments/lan/ssh_relay.py. --a-bin/--a-flags/--a-short và --b-bin/--b-flags/--b-short để thử biến thể.
+  file qua experiments/lan/ssh_relay.py. --a-bin/--a-flags và --b-bin/--b-flags để thử biến thể.
 """
 import argparse
 from datetime import datetime
@@ -56,10 +56,8 @@ def main():
     parser.add_argument("--b-ssh", help="máy B ở xa, vd dev@judge-node (machine_b chạy ở đó, file qua ssh_relay)")
     parser.add_argument("--a-bin", default="")
     parser.add_argument("--a-flags", default="", help="--cpp-flags của máy A (rỗng = mặc định)")
-    parser.add_argument("--a-short", type=float, default=0.0, help="--cpp-short-seconds của máy A")
     parser.add_argument("--b-bin", default="", help="--bin của machine_b (đường dẫn trên máy B)")
     parser.add_argument("--b-flags", default="", help="--flags của machine_b (nên giống --a-flags)")
-    parser.add_argument("--b-short", type=float, default=0.0, help="--short-seconds của machine_b")
     parser.add_argument("--tag", default="", help="nhãn ghi vào rankings")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
@@ -101,8 +99,7 @@ def main():
         started = time.time()
         say(f"-- {datetime.now():%H:%M:%S} vào {name}{' [' + args.tag + ']' if args.tag else ''}")
         peer, relay, runname = None, None, f"m2m_{stamp}_{name}"
-        b_extra = ((["--bin", args.b_bin] if args.b_bin else []) + (["--flags", args.b_flags] if args.b_flags else [])
-                   + (["--short-seconds", str(args.b_short)] if args.b_short else []))
+        b_extra = ((["--bin", args.b_bin] if args.b_bin else []) + (["--flags", args.b_flags] if args.b_flags else []))
         if args.b_threads and args.b_ssh:
             (run / "cpp").mkdir(parents=True, exist_ok=True)
             relay = subprocess.Popen([sys.executable, "-X", "utf8", str(ROOT / "experiments/lan/ssh_relay.py"), "local",
@@ -128,7 +125,6 @@ def main():
                             "--mode", "timed", "--cpp-threads", str(args.a_threads), "--run-dir", str(run),
                             *(["--cpp-bin", args.a_bin] if args.a_bin else []),
                             *(["--cpp-flags", args.a_flags] if args.a_flags else []),
-                            *(["--cpp-short-seconds", str(args.a_short)] if args.a_short else []),
                             *(["--peer-dir"] if args.b_threads else ["--single-machine"])],
                            cwd=ROOT, stdout=client_log, stderr=subprocess.STDOUT)
         if peer is not None:  # dừng cả cây tiến trình máy B (pair_study / day con có thể còn chạy)

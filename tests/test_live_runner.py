@@ -358,7 +358,7 @@ class LiveRunnerTests(unittest.TestCase):
     def test_algorithm_switch_generates_valid_plans(self):
         clock=Clock()
         api=FakeAPI(clock)
-        for algorithm in ('greedy','lookahead','rollout'):
+        for algorithm in ('greedy','lookahead'):
             actions,metrics=predict(api.board,api.state,algorithm,.1)
             checked=simulate_day(api.board,api.state,actions,6)
             self.assertTrue(checked.valid,checked.errors)

@@ -209,7 +209,7 @@ static vector<uint8_t> statusFrom(const vector<int>* s1, const vector<int>* s2) 
 
 // ============================================================ routing tables
 struct SrcTab { vector<uint16_t> t, f; vector<int16_t> pred; };
-static void dijkstra(int src, const vector<uint8_t>& st, int metric, SrcTab& o, const vector<uint8_t>* ban = nullptr, int pen = 0) {
+static void dijkstra(int src, const vector<uint8_t>& st, int metric, SrcTab& o, const vector<uint8_t>* ban = nullptr) {
     o.t.assign(NC, 65535); o.f.assign(NC, 65535); o.pred.assign(NC, -1);
     vector<int64_t> key(NC, INT64_MAX);
     vector<int> kp(NC, 0);
@@ -237,18 +237,16 @@ struct Tables {
     vector<uint8_t> st;
     vector<uint16_t> T[2], Fu[2];
     vector<Mask> M[2];
-    vector<uint16_t> RS[2];  // số bước nằm trên ô đường dọc đường đi (tạo traffic)
     vector<SrcTab> src[2];
-    inline int rs(int m, int a, int b) const { return RS[m][a * K + b]; }
     inline int t(int m, int a, int b) const { return T[m][a * K + b]; }
     inline int f(int m, int a, int b) const { return Fu[m][a * K + b]; }
     inline const Mask& mk(int m, int a, int b) const { return M[m][a * K + b]; }
 };
-static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, const vector<uint8_t>* ban = nullptr, int pen = 0) {
+static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, const vector<uint8_t>* ban = nullptr) {
     if (ban && ban->empty()) ban = nullptr;
     tb.st = st;
     for (int m = 0; m < 2; m++) {
-        tb.T[m].assign(K * K, 65535); tb.Fu[m].assign(K * K, 65535); tb.M[m].assign(K * K, Mask()); tb.RS[m].assign(K * K, 0);
+        tb.T[m].assign(K * K, 65535); tb.Fu[m].assign(K * K, 65535); tb.M[m].assign(K * K, Mask());
         tb.src[m].assign(K, SrcTab());
     }
     atomic<int> next(0);
@@ -257,19 +255,16 @@ static void buildTables(Tables& tb, const vector<uint8_t>& st, int threads, cons
             int job = next++;
             if (job >= 2 * K) break;
             int m = job / K, i = job % K;
-            dijkstra(nodeCell[i], st, m, tb.src[m][i], ban, pen);
+            dijkstra(nodeCell[i], st, m, tb.src[m][i], ban);
             const SrcTab& s = tb.src[m][i];
             for (int j = 0; j < K; j++) {
                 int c = nodeCell[j];
                 tb.T[m][i * K + j] = s.t[c];
                 tb.Fu[m][i * K + j] = s.f[c];
-                Mask mk; int rsum = 0;
-                for (int x = c; x != nodeCell[i] && x >= 0; x = s.pred[x]) {
+                Mask mk;
+                for (int x = c; x != nodeCell[i] && x >= 0; x = s.pred[x])
                     if (spotAt[x] >= 0) mk.set(spotAt[x]);
-                    if (x != c && cellT[x] == ROAD) rsum += stepCost(x, st);
-                }
                 tb.M[m][i * K + j] = mk;
-                tb.RS[m][i * K + j] = rsum;
             }
         }
     };
@@ -336,21 +331,18 @@ struct RefInfo {
     int cnt[MAXR];
     int node[MAXR][MAXST], arr[MAXR][MAXST], lv[MAXR][MAXST];
     int endNode[MAXR];
-    int road[MAXR];
 };
 struct Seg { int from, to, metric, wait; };  // wait: số bước chờ tại 'to' sau khi tới (điểm hẹn)
-struct RouteRes { int endNode, endT, endF, reached, dead, road; Mask vis; };
+struct RouteRes { int endNode, endT, endF, reached, dead; Mask vis; };
 
 static void computeRef(const DayPlan& P, const DayStart& s, const Tables& tb, int S, RefInfo& ri) {
     ri.nr = P.Q.size();
     for (int r = 0; r < ri.nr; r++) {
         int pos = s.rNode[r], t = 0, c = 0;
-        ri.road[r] = 0;
         for (size_t k = 0; k < P.Q[r].size() && c < MAXST; k++) {
             int n = P.Q[r][k].node;
             int tt = t + tb.t(0, pos, n);
             if (tt > S) break;
-            ri.road[r] += tb.rs(0, pos, n);
             int lv = max<int>(P.Q[r][k].leave, tt);
             if (lv > S) lv = S;
             ri.node[r][c] = n; ri.arr[r][c] = tt; ri.lv[r][c] = lv; c++;
@@ -383,7 +375,7 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
     RouteRes o;
     int cur = start, t = 0, f = fuel;
     o.vis = spotAt[nodeCell[start]] >= 0 ? Mask::bit(spotAt[nodeCell[start]]) : Mask();
-    o.reached = 0; o.dead = 0; o.road = 0;
+    o.reached = 0; o.dead = 0;
     for (int i = 0; i < n; i++) {
         int v = R[i];
         if (v >= 0) {
@@ -398,7 +390,6 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
             if (segs) segs->push_back({cur, v, m, 0});
             f -= m ? lf : ff;
             o.vis |= tb.mk(m, cur, v);
-            o.road += tb.rs(m, cur, v);
             t = tt; cur = v; o.reached++;
         } else {
             int r = -v - 1, bestMM = 1 << 29, bk = -1, bm = 0, ba = 0;
@@ -416,7 +407,6 @@ static RouteRes evalRoute(const vector<int16_t>& R, int start, int fuel, int S, 
             int c = ri.node[r][bk];
             if (segs) segs->push_back({cur, c, bm, bestMM - ba});
             o.vis |= tb.mk(bm, cur, c);
-            o.road += tb.rs(bm, cur, c);
             t = bestMM; f = FUEL; cur = c; o.reached++;
         }
     }
@@ -429,12 +419,7 @@ struct Weights {
     double brand = 1000, newBrand = 3000, serv = 1, spotEnd = 0.8, rescue = 120, fuelKeep = 0.004, dead = 0.02, time = 1e-4;
     double look = 0.85;  // trọng số các ngày nhìn trước
     int ruinPct = 7;
-    double road = 0;        // phạt mỗi bước trên đường ở ngày đứng trước ngày ngắn
     double shortFrac = 0.85;// ngày "ngắn" = số bước < shortFrac * trung bình
-    double cover = 0;  // phạt mỗi loại ước lượng không phủ được ngày sau horizon
-    double nextServ = 0;  // thưởng mỗi spot ước lượng ghé được ngày sau horizon từ vị trí cuối (--w-next)
-    int clonePct = 0;     // số phần (trên ~100) của bước nhân bản lộ trình, lấy từ phần swap (--clone)
-    double fuelShort = 0; // phạt mỗi đơn vị xăng thiếu so với nhu cầu ngày sau horizon (--w-fuelshort, cần xe tiếp tế)
 };
 struct Ctx {
     int Hh;                       // số ngày trong horizon
@@ -442,12 +427,9 @@ struct Ctx {
     vector<const Tables*> tb;     // bảng cho từng ngày
     vector<int> reserveNum, reserveDen; // ngân sách xăng khi không có xe tiếp tế
     bool endIsMatchEnd;           // ngày cuối horizon = ngày cuối trận
-    int nextS = 0;                // số bước của ngày ngay sau horizon
-    vector<float> nextVal;        // [node]: số spot một xe ghé được trong nextS bước từ node (tham lam), rỗng = tắt
     Mask matchBrands;             // loại đã có trong trận trước hôm nay
     int NP, NR;
     vector<int> hubs;             // node có thể làm điểm hẹn
-    vector<double> roadW;         // phạt mỗi bước nằm trên đường, theo ngày
     vector<double> fuelW;         // thưởng xăng cuối ngày (trước ngày ngắn cố định)
     vector<vector<int>> nearSpots;// spot gần nhau
     Weights w;
@@ -466,7 +448,6 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
     Mask uni;
     int cnt[MAXS] = {0};
     dv.dead = 0; dv.sumT = 0;
-    int roadSum = 0;
     for (int p = 0; p < C.NP; p++) {
         int reserve = 0;
         if (C.NR == 0 && C.reserveDen[h] > 0) reserve = s.pFuel[p] - (int)((long long)s.pFuel[p] * C.reserveNum[h] / C.reserveDen[h]);
@@ -474,9 +455,9 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
         uni |= rr.vis;
         rr.vis.each([&](int b) { cnt[b]++; });
         dv.end.pNode[p] = rr.endNode; dv.end.pFuel[p] = rr.endF;
-        dv.dead += rr.dead; dv.sumT += rr.endT; roadSum += rr.road;
+        dv.dead += rr.dead; dv.sumT += rr.endT;
     }
-    for (int r = 0; r < C.NR; r++) { dv.end.rNode[r] = ri.endNode[r]; roadSum += ri.road[r]; }
+    for (int r = 0; r < C.NR; r++) dv.end.rNode[r] = ri.endNode[r];
     double fuelBonus = 0;
     if (h < (int)C.fuelW.size() && C.fuelW[h] > 0) for (int p = 0; p < C.NP; p++) fuelBonus += C.fuelW[h] * dv.end.pFuel[p];
     int serv = 0;
@@ -486,49 +467,9 @@ static DayVal evalDay(const Ctx& C, int h, const DayPlan& P, const DayStart& s, 
     dv.serv = serv;
     dv.smask = bm;
     int nb = (bm & ~prevBrands).count();
-    dv.val = C.w.brand * dv.brands + C.w.newBrand * nb + C.w.serv * serv - C.w.dead * dv.dead - C.w.time * dv.sumT - C.roadW[h] * roadSum + fuelBonus;
+    dv.val = C.w.brand * dv.brands + C.w.newBrand * nb + C.w.serv * serv - C.w.dead * dv.dead - C.w.time * dv.sumT + fuelBonus;
     return dv;
 }
-// ước lượng số loại phủ được ngày kế tiếp: chèn rẻ nhất (theo thời gian) từ vị trí cuối ngày
-static int coverEstimate(const Ctx& C, const DayStart& e, const Tables& tb, int S) {
-    int NP = C.NP;
-    static thread_local int route[MAXR][MAXROUTE + 8];
-    int len[MAXR], tcur[MAXR];
-    Mask covered;
-    for (int p = 0; p < NP; p++) {
-        route[p][0] = e.pNode[p]; len[p] = 1; tcur[p] = 0;
-        int sp = spotAt[nodeCell[e.pNode[p]]];
-        if (sp >= 0) covered.set(sp);
-    }
-    Mask coveredB = brandsOf(covered);
-    for (;;) {
-        int best = 1 << 29, bs = -1, bp = -1, bi = -1;
-        for (int s = 0; s < NS; s++) {
-            if (coveredB.test(spotBrand[s])) continue;
-            for (int p = 0; p < NP; p++) {
-                if (len[p] >= MAXROUTE) continue;
-                for (int i = 1; i <= len[p]; i++) {
-                    int a = route[p][i - 1];
-                    int dlt = tb.t(0, a, s);
-                    if (i < len[p]) { int b = route[p][i]; dlt += tb.t(0, s, b) - tb.t(0, a, b); }
-                    if (tcur[p] + dlt <= S && dlt < best) { best = dlt; bs = s; bp = p; bi = i; }
-                }
-            }
-        }
-        if (bs < 0) break;
-        for (int j = len[bp]; j > bi; j--) route[bp][j] = route[bp][j - 1];
-        route[bp][bi] = bs; len[bp]++; tcur[bp] += best;
-        coveredB |= spotBrandBit[bs];
-    }
-    return coveredB.count();
-}
-// --rescue-frac F (thử nghiệm, mặc định 1): chỉ phạt rescue khi xăng < F × xăng cần để tới ô cuối của xe tiếp tế.
-// Chỉ áp dụng trên đề dễ.
-static double g_rescueFrac = 1.0;
-static bool g_easyMode = false;  // --auto 2 xếp đề dễ (đặt trong setupCommon)
-// --solo-hard 1 (thử nghiệm, mặc định 0): đề HARD dự đoán tắc đường như khi chơi một mình (PLAYERS = 1, bỏ OTHER),
-// còn phân loại khó/dễ vẫn theo players của đề. 2: chỉ áp dụng cho đề HARD có cặp ngày ngắn liền nhau.
-static int g_soloHard = 0;
 // --multi-easy N (0 = tắt): đề bị --auto 2 xếp HARD nhưng có từ N đội trở lên thì vẫn chơi dễ (horizon 1, không đặt
 // trước đường). Khi nhiều đội, lượt đi của mình chỉ chiếm khoảng 1/N lưu lượng nên đặt trước đường không giữ được D
 // mà vẫn làm giảm Q. Cờ chỉ có tác dụng ở chế độ day; prep vẫn báo "hard" nên client cho đủ ngân sách thời gian.
@@ -541,32 +482,15 @@ static int g_hardBusyMax = -1;
 // và beam luôn giữ một nút thuộc chuỗi. Nhờ vậy số loại mà hôm qua đã tìm thấy không bị mất chỉ vì lần tìm hôm nay
 // không gặp lại.
 static int g_chain = 0;
-static double g_fuelRate = 1.5;  // xăng trung bình mỗi bước trên bản đồ (tính khi đọc đề)
-static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb, unordered_map<uint64_t, int>* memo = nullptr) {
+static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb) {
     if (C.endIsMatchEnd) return 0;
     double v = 0;
-    if (C.w.cover > 0 && C.nextS > 0) {
-        uint64_t key = 1469598103934665603ULL;
-        for (int p = 0; p < C.NP; p++) key = (key ^ (uint64_t)e.pNode[p]) * 1099511628211ULL;
-        int est;
-        auto it = memo ? memo->find(key) : memo->end();
-        if (memo && it != memo->end()) est = it->second;
-        else { est = coverEstimate(C, e, tb, C.nextS); if (memo && memo->size() < 200000) (*memo)[key] = est; }
-        v -= C.w.cover * (NBR - est);
-    }
-    if (!C.nextVal.empty()) for (int p = 0; p < C.NP; p++) v += C.w.nextServ * C.nextVal[e.pNode[p]];
     for (int p = 0; p < C.NP; p++) {
         if (spotAt[nodeCell[e.pNode[p]]] >= 0) v += C.w.spotEnd;
         v += C.w.fuelKeep * e.pFuel[p];
-        if (C.w.fuelShort > 0 && C.NR > 0 && C.nextS > 0) {
-            // thiếu xăng cho cả ngày sau thì ngày đó phải vòng đi nạp (đắt nhất khi ngày sau ngắn)
-            int need = min(FUEL, (int)(C.nextS * g_fuelRate + 0.5));
-            if (e.pFuel[p] < need) v -= C.w.fuelShort * (need - e.pFuel[p]);
-        }
         if (C.NR > 0) {
             int need = 1 << 29;
             for (int r = 0; r < C.NR; r++) need = min(need, tb.f(1, e.pNode[p], e.rNode[r]));
-            if (g_rescueFrac != 1.0 && g_easyMode) need = (int)ceil(need * g_rescueFrac);
             if (e.pFuel[p] < need) v -= C.w.rescue;
         }
     }
@@ -584,7 +508,6 @@ struct Search {
     vector<DayPlan> plan;
     vector<DayVal> cache;  // cache[h] = kết quả ngày h
     DayPlan savedPlan; DayVal savedCache[8];
-    unordered_map<uint64_t, int> memo;
     double total = 0;
     mt19937_64 rng;
     Search(const Ctx& c, const DayStart& s, uint64_t seed) : C(c), s0(s), rng(seed) {}
@@ -601,7 +524,7 @@ struct Search {
             cache[h] = evalDay(C, h, plan[h], st, prevB);
             v += (h ? C.w.look : 1.0) * cache[h].val;
         }
-        v += terminalVal(C, cache[C.Hh - 1].end, *C.tb[C.Hh - 1], &memo);
+        v += terminalVal(C, cache[C.Hh - 1].end, *C.tb[C.Hh - 1]);
         return v;
     }
     double evalAll() { cache.resize(C.Hh); return total = evalFrom(0); }
@@ -749,12 +672,6 @@ struct Search {
             int q = rnd(3) ? randRoute() : p; auto& Q = P.R[q];
             Q.insert(Q.begin() + rnd(Q.size() + 1), v);
             return true;
-        } else if (mv < 50 && C.w.clonePct > 0 && mv < 41 + C.w.clonePct) {  // nhân bản lộ trình xe q sang xe p
-            // xe đứng cùng chỗ (hoặc gần) và kho đủ: lộ trình tốt nhất của một xe cũng tốt cho xe kia
-            int p = randRoute(), q = randRoute();
-            if (p == q || P.R[q].empty()) return false;
-            P.R[p] = P.R[q];
-            return true;
         } else if (mv < 50) {  // swap
             int p = randRoute(), q = randRoute();
             auto& A = P.R[p]; auto& B = P.R[q];
@@ -850,57 +767,6 @@ struct Search {
     }
 
 
-    // ---------- đánh bóng tất định: thử hết chèn / thay / 2-opt trên ngày h, chỉ nhận cải thiện thật (--polish ms)
-    // SA hay bỏ sót cải thiện +1 nhỏ; vét cạn quanh nghiệm cuối bắt được chúng. Giá trị gồm trọng số loại nên không mất D.
-    void polish(int h, double ms) {
-        auto t0 = chrono::steady_clock::now();
-        auto late = [&]() { return chrono::duration<double, milli>(chrono::steady_clock::now() - t0).count() > ms; };
-        double cur = evalAll();
-        auto tryKeep = [&]() {  // gọi sau khi sửa plan[h]: giữ nếu tốt hơn, trả true
-            double v = evalFrom(h);
-            if (v > cur + 1e-7) { cur = v; return true; }
-            return false;
-        };
-        for (int pass = 0; pass < 6 && !late(); pass++) {
-            bool improved = false;
-            for (int p = 0; p < C.NP && !late(); p++) {
-                auto& R = plan[h].R[p];
-                // chèn mọi spot chưa có trong lộ trình p vào mọi vị trí
-                for (int sp = 0; sp < NS && !late(); sp++) {
-                    bool has = false; for (int v : R) if (v == sp) has = true;
-                    if (has || R.size() >= MAXROUTE) continue;
-                    for (int i = 0; i <= (int)R.size(); i++) {
-                        R.insert(R.begin() + i, (int16_t)sp);
-                        if (tryKeep()) { improved = true; break; }
-                        R.erase(R.begin() + i);
-                    }
-                }
-                evalFrom(h);
-                // thay một phần tử bằng spot khác
-                for (int i = 0; i < (int)R.size() && !late(); i++) {
-                    if (R[i] < 0) continue;
-                    int16_t old = R[i];
-                    for (int sp = 0; sp < NS; sp++) {
-                        if (sp == old) continue;
-                        R[i] = (int16_t)sp;
-                        if (tryKeep()) { improved = true; old = R[i]; break; }
-                    }
-                    R[i] = old;
-                }
-                evalFrom(h);
-                // 2-opt trong lộ trình
-                for (int i = 0; i + 1 < (int)R.size() && !late(); i++)
-                    for (int j = i + 1; j < (int)R.size(); j++) {
-                        reverse(R.begin() + i, R.begin() + j + 1);
-                        if (tryKeep()) { improved = true; continue; }
-                        reverse(R.begin() + i, R.begin() + j + 1);
-                    }
-                evalFrom(h);
-            }
-            if (!improved) break;
-        }
-        total = evalAll();
-    }
     void anneal(double ms, double T0 = 3.0, double T1 = 0.03) {
         evalAll();
         vector<DayPlan> best = plan;
@@ -1015,7 +881,7 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; long coverIters = 500000; int coverRestarts = 8; int hardBusy = 2; double polishMs = 0; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; long coverIters = 500000; int coverRestarts = 8; int hardBusy = 2; };
 
 struct MState {
     vector<AState> ag;
@@ -1223,43 +1089,6 @@ static DayPlan territorySeed(const Common& cm, const DayStart& s0, const Tables&
     return Pn;
 }
 
-// Số spot một xe ghé được trong S bước khi xuất phát ở node k (chèn rẻ nhất, không tính spot đang đứng).
-// Ước lượng tiềm năng phần ăn ngày sau horizon theo vị trí cuối ngày; tính một lần cho mọi node.
-static vector<float> nextDayValue(const Tables& tb, int S) {
-    vector<float> out(K, 0.0f);
-    vector<int> route; vector<char> used(NS);
-    for (int k = 0; k < K; k++) {
-        route.assign(1, k);
-        fill(used.begin(), used.end(), 0);
-        if (k < NS) used[k] = 1;
-        int tcur = 0, got = 0;
-        for (;;) {
-            int best = 1 << 29, bs = -1, bi = -1;
-            for (int sp = 0; sp < NS; sp++) {
-                if (used[sp]) continue;
-                for (int i = 1; i <= (int)route.size(); i++) {
-                    int a = route[i - 1], dl = tb.t(0, a, sp);
-                    if (i < (int)route.size()) dl += tb.t(0, sp, route[i]) - tb.t(0, a, route[i]);
-                    if (dl < best) { best = dl; bs = sp; bi = i; }
-                }
-            }
-            if (bs < 0 || tcur + best > S) break;
-            route.insert(route.begin() + bi, bs); used[bs] = 1; tcur += best; got++;
-        }
-        out[k] = (float)got;
-    }
-    return out;
-}
-
-// --hshort 3 (thử nghiệm, mặc định 0 = tắt): trên đề dễ, ngày ngay trước ngày ngắn (< --hshort-frac × số bước trung bình)
-// dành nửa lượt sinh gốc cho horizon 2 (lập cùng ngày mai) để chọn vị trí cuối ngày tốt cho ngày ngắn.
-static int g_hShort = 0;
-static double g_hFrac = 0.6;
-static bool nextIsShort(int d, double frac) {
-    if (d + 1 >= D) return false;
-    double mean = 0; for (int x : daySteps) mean += x; mean /= D;
-    return daySteps[d + 1] < frac * mean;
-}
 static vector<MState> expandState(const Common& cm, const MState& ms, int d, const RunOpt& opt, double dayMs, int M, uint64_t salt,
                                   bool verbatim = false) {
     const vector<int>& pIds = cm.pIds; const vector<int>& rIds = cm.rIds;
@@ -1267,11 +1096,11 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
     vector<MState> children;
     vector<uint8_t> st = !ms.stOverride.empty() ? ms.stOverride : statusFrom(d >= 1 ? &ms.stay1 : nullptr, d >= 2 ? &ms.stay2 : nullptr);
     Tables tb, tbNext;
-    buildTables(tb, st, opt.threads, cm.ban(d), opt.banPen);
+    buildTables(tb, st, opt.threads, cm.ban(d));
     Ctx C;
     C.Hh = min(opt.horizon, D - d);
     bool usePred = opt.predTraffic && d >= 1 && C.Hh > 1;
-    if (usePred) buildTables(tbNext, statusFrom(&ms.stay1, &ms.stay1), opt.threads, cm.ban(d + 1), opt.banPen);
+    if (usePred) buildTables(tbNext, statusFrom(&ms.stay1, &ms.stay1), opt.threads, cm.ban(d + 1));
     for (int h = 0; h < C.Hh; h++) { C.S.push_back(daySteps[d + h]); C.tb.push_back(h > 0 && usePred ? &tbNext : &tb); }
     C.reserveNum.resize(C.Hh); C.reserveDen.resize(C.Hh);
     for (int h = 0; h < C.Hh; h++) {
@@ -1281,17 +1110,6 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
         C.reserveDen[h] = (d + h == D - 1) ? 0 : rem;
     }
     C.endIsMatchEnd = (d + C.Hh == D);
-    C.nextS = d + C.Hh < D ? daySteps[d + C.Hh] : 0;
-    if (opt.w.nextServ > 0 && C.nextS > 0) C.nextVal = nextDayValue(*C.tb[C.Hh - 1], C.nextS);
-    {
-        double mean = 0; for (int x : daySteps) mean += x; mean /= D;
-        C.roadW.assign(C.Hh, 0.0);
-        for (int h = 0; h < C.Hh; h++) {
-            int dd = d + h, mn = 1 << 29;
-            for (int k = dd + 1; k <= dd + 2 && k < D; k++) mn = min(mn, daySteps[k]);
-            if (mn < opt.w.shortFrac * mean && daySteps[dd] >= opt.w.shortFrac * mean) C.roadW[h] = opt.w.road;
-        }
-    }
     C.fuelW.assign(C.Hh, 0.0);
     for (int h = 0; h < C.Hh; h++) {
         int nx = d + h + 1;
@@ -1357,9 +1175,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                         S->evalFrom(h);
                     }
                 }
-                double pol = (it + 1 == outer && opt.polishMs > 0) ? min(opt.polishMs, 0.3 * dayMs / outer) : 0.0;
-                S->anneal(dayMs / outer - pol);
-                if (pol > 0) S->polish(0, pol);
+                S->anneal(dayMs / outer);
                 ss[k] = S;
             });
         }
@@ -1391,7 +1207,7 @@ static vector<MState> expandState(const Common& cm, const MState& ms, int d, con
                     const vector<int>* a2 = &stays[h - 1];
                     const vector<int>* b2 = h >= 2 ? &stays[h - 2] : (d >= 1 ? &ms.stay1 : nullptr);
                     tbLook[h].reset(new Tables());
-                    buildTables(*tbLook[h], statusFrom(a2, b2), opt.threads, cm.ban(d + h), opt.banPen);
+                    buildTables(*tbLook[h], statusFrom(a2, b2), opt.threads, cm.ban(d + h));
                     C.tb[h] = tbLook[h].get();
                 }
             }
@@ -1605,7 +1421,6 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         }
         fprintf(stderr, "  auto2: cover %d / min day %d = %.2f, busy %d, chọn %s\n", mk, minS, (double)mk / minS,
                 BUSY * PLAYERS, hard ? "HARD" : "easy");
-        g_easyMode = !hard;
         if (hard && g_multiEasy > 0 && PLAYERS >= g_multiEasy) {
             hard = 0;
             fprintf(stderr, "  multi-easy: players %d >= %d, chơi easy (horizon 1, không đặt trước đường)\n", PLAYERS, g_multiEasy);
@@ -1622,14 +1437,6 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         opt.reserve = true;
         opt.horizon = 2;
         fprintf(stderr, "  auto: HARD (%s khung cặp ngày)\n", frames.empty() ? "không" : "có");
-    }
-    bool shortPair = false;  // có ≥ 2 ngày ngắn liền nhau (từ ngày 2), như lệnh pairs: đề cần khung cặp ngày
-    for (int d = 1; d + 1 < D; d++) if (isShort(d, opt) && isShort(d + 1, opt)) shortPair = true;
-    if ((g_soloHard == 1 || (g_soloHard == 2 && shortPair)) && opt.reserve && PLAYERS > 1) {
-        // estimateOthers đã chạy trước setupCommon: xoá OTHER để statusFrom chỉ tính lượt của mình so với busy × 1.
-        fprintf(stderr, "  solo-hard: dự đoán tắc với players 1 thay cho %d\n", PLAYERS);
-        PLAYERS = 1;
-        OTHER.clear();
     }
     if (opt.reserve) {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
@@ -1715,16 +1522,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     }
     double p1ms = L == 0 ? budget - 300.0 - elapsed() : budget * opt.p1;
     vector<MState> roots;
-    if (g_hShort == 3 && L > 0 && opt.horizon < 2 && nextIsShort(d, g_hFrac)) {
-        roots = expandState(cm, root, d, opt, p1ms * 0.5, opt.rcands, 0, true);
-        RunOpt o2 = opt; o2.horizon = 2;
-        auto more = expandState(cm, root, d, o2, p1ms * 0.5, opt.rcands, 300);
-        for (auto& m : more) {
-            bool dup = false;
-            for (auto& r : roots) if (r.sig == m.sig) dup = true;
-            if (!dup) roots.push_back(std::move(m));
-        }
-    } else roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0, true);
+    roots = expandState(cm, root, d, opt, p1ms, opt.rcands, 0, true);
     for (auto& q : quick) roots.push_back(std::move(q));  // ngày cuối: bài nhanh cũng là một ứng viên
     if (roots.empty()) { okOut = false; return root; }
     if (g_anytime && L > 0) {
@@ -2123,8 +1921,6 @@ int main(int argc, char** argv) {
     opt.w.look = stod(arg(argc, argv, "--w-look", "0.85"));
     opt.predTraffic = stoi(arg(argc, argv, "--pred-traffic", "1"));
     opt.w.ruinPct = stoi(arg(argc, argv, "--ruin", "7"));
-    opt.w.cover = stod(arg(argc, argv, "--w-cover", "0"));
-    opt.w.road = stod(arg(argc, argv, "--w-road", "0"));
     opt.w.shortFrac = stod(arg(argc, argv, "--short-frac", "0.85"));
     opt.stopAfter = stoi(arg(argc, argv, "--days", "0"));
     opt.beam = stoi(arg(argc, argv, "--beam", "1"));
@@ -2139,10 +1935,6 @@ int main(int argc, char** argv) {
     opt.reuse = stoi(arg(argc, argv, "--reuse", "1"));
     opt.terrSeed = stoi(arg(argc, argv, "--terr", "1"));
     opt.rdepthShort = stoi(arg(argc, argv, "--rdepth-short", "3"));
-    g_hShort = stoi(arg(argc, argv, "--hshort", "0"));
-    g_hFrac = stod(arg(argc, argv, "--hshort-frac", "0.6"));
-    g_rescueFrac = stod(arg(argc, argv, "--rescue-frac", "1"));
-    g_soloHard = stoi(arg(argc, argv, "--solo-hard", "0"));
     g_multiEasy = stoi(arg(argc, argv, "--multi-easy", "0"));
     g_hardBusyMax = stoi(arg(argc, argv, "--hard-busy-max", "-1"));
     opt.reserve = stoi(arg(argc, argv, "--reserve", "0"));
@@ -2152,11 +1944,7 @@ int main(int argc, char** argv) {
     g_chain = stoi(arg(argc, argv, "--chain", "0"));
     opt.fuelBefore = stod(arg(argc, argv, "--fuel-before", "0.05"));
     opt.w.spotEnd = stod(arg(argc, argv, "--w-spotend", "0.8"));
-    opt.w.nextServ = stod(arg(argc, argv, "--w-next", "0"));
-    opt.w.fuelShort = stod(arg(argc, argv, "--w-fuelshort", "0"));
-    opt.w.clonePct = max(0, min(9, stoi(arg(argc, argv, "--clone", "0"))));
     opt.w.fuelKeep = stod(arg(argc, argv, "--w-fuel", "0.004"));
-    { long f = 0; for (int c = 0; c < NC; c++) f += fuelCost(c); g_fuelRate = NC ? (double)f / NC : 1.5; }
     opt.outer = stoi(arg(argc, argv, "--outer", "3"));
     opt.autoMode = stoi(arg(argc, argv, "--auto", "0"));
     opt.coverFrac = stod(arg(argc, argv, "--cover-frac", "0.75"));
@@ -2164,7 +1952,6 @@ int main(int argc, char** argv) {
     opt.coverIters = stol(arg(argc, argv, "--cover-iters", "500000"));  // 0 = dừng theo đồng hồ --cover-ms
     opt.coverRestarts = stoi(arg(argc, argv, "--cover-restarts", "8"));
     opt.hardBusy = stoi(arg(argc, argv, "--hard-busy", "2"));
-    opt.polishMs = stod(arg(argc, argv, "--polish", "0"));
     opt.cacheFile = arg(argc, argv, "--cache", "");
     opt.terrMs = stod(arg(argc, argv, "--terr-ms", "1500"));
     fprintf(stderr, "map %dx%d spots %d brands %d agents %d fuel %d days %d nodes %d thr %d/%d\n", H, W, NS, NBR, NA, FUEL, D, K, BUSY, JAM);
@@ -2398,34 +2185,6 @@ int main(int argc, char** argv) {
             for (int i = 0; i < NA; i++) printf("%s%d", i ? "," : "", cands[order[0]][i]);
             printf("\n");
         }
-        return 0;
-    }
-    if (mode == "bench") {
-        vector<int> kinds = parseKinds(arg(argc, argv, "--kinds", "1,0,0,0,0"));
-        int reps = stoi(arg(argc, argv, "--reps", to_string(opt.threads)));
-        vector<MatchResult> out(reps);
-        atomic<int> next(0);
-        vector<thread> th;
-        for (int t = 0; t < opt.threads; t++)
-            th.emplace_back([&]() {
-                for (;;) {
-                    int j = next++;
-                    if (j >= reps) break;
-                    RunOpt o = opt; o.threads = 1; o.seed = opt.seed + j * 7777;
-                    out[j] = runMatch(kinds, o);
-                }
-            });
-        for (auto& x : th) x.join();
-        double mD = 0, mQ = 0; int bD = 0, bQ = 0, bad = 0;
-        for (auto& r : out) {
-            if (!r.ok) { bad++; continue; }
-            mD += r.D; mQ += r.Q;
-            if (r.D > bD || (r.D == bD && r.Q > bQ)) { bD = r.D; bQ = r.Q; }
-        }
-        int n = reps - bad;
-        printf("bench reps %d invalid %d  mean D %.2f Q %.1f  best %d/%d  | D:", reps, bad, mD / max(1, n), mQ / max(1, n), bD, bQ);
-        for (auto& r : out) printf(" %d", r.D);
-        printf("\n");
         return 0;
     }
     if (mode == "solve") {
