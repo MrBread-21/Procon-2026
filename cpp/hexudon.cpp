@@ -2225,6 +2225,10 @@ int main(int argc, char** argv) {
         // (lượt đứng trên ô đường của đội mình hôm nay: đưa vào stay1 của ngày mai). Lỗi -> mã thoát khác 0, không ghi file.
         double budgetMs = stod(arg(argc, argv, "--budget-ms", "24000"));
         string warmFile = arg(argc, argv, "--warm", "");
+        // --warm-alt p1,p2,... (mặc định rỗng = như cũ): --warm không khớp trạng thái thì thử lần lượt các file này
+        // (chỉ đọc; vẫn ghi vào --warm). Hai máy: bài được nộp hôm qua có thể là của máy kia, nên A thử warm của bài B
+        // hôm qua, B thử warm của A và của run B tốt nhất hôm qua -> chuỗi (--chain) không đứt khi A/B luân phiên.
+        string warmAlt = arg(argc, argv, "--warm-alt", "");
         opt.verbose = true;
         {   // --pair-wait f: khung cặp ngày ngắn do máy B gửi sang; có file (hợp lệ) thì nạp ở lần gọi này
             string pw = arg(argc, argv, "--pair-wait", "");
@@ -2256,7 +2260,12 @@ int main(int argc, char** argv) {
             auto it = lower_bound(brandIds.begin(), brandIds.end(), b);
             if (it != brandIds.end() && *it == b) root.matchB.set(it - brandIds.begin());
         }
-        bool warm = loadWarm(warmFile, d, root, cm);
+        int warm = loadWarm(warmFile, d, root, cm) ? 1 : 0;  // loadWarm chỉ gán vào root khi khớp hết
+        if (!warm && !warmAlt.empty()) {  // warm 2 = nạp từ --warm-alt
+            stringstream ss(warmAlt);
+            string p;
+            while (!warm && getline(ss, p, ',')) if (!p.empty() && loadWarm(p, d, root, cm)) warm = 2;
+        }
         root.chain = warm && g_chain && !root.carry.empty();
         double used = chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count();
         double planMs = max(300.0, budgetMs - used - 400.0);
