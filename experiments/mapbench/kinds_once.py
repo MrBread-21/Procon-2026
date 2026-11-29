@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--maps", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--seconds", type=float, default=16.0, help="Như client: ~55% của 30 s chọn xe")
+    parser.add_argument("--seconds", type=float, default=16.0, help="Như client: ~55%% của 30 s chọn xe")
     parser.add_argument("--threads", type=int, default=7)
     parser.add_argument("--map-dir", default=str(ROOT / "experiments/mapbench/maps"))
     args = parser.parse_args()
