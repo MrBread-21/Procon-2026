@@ -20,11 +20,11 @@ g++ --version        # phải hiện MinGW-W64 / winlibs
 
 ## 2. Lấy mã nguồn
 
-Repo là riêng tư: tài khoản GitHub của máy này cần được thêm làm cộng tác viên của `kttt294/BTL_TTUD`.
+Repo là riêng tư: tài khoản GitHub của máy này cần được thêm làm cộng tác viên của `MrBread-21/Procon-2026`.
 
 ```bash
 cd /c
-git clone https://github.com/kttt294/BTL_TTUD.git
+git clone https://github.com/MrBread-21/Procon-2026.git BTL_TTUD
 cd BTL_TTUD
 git checkout cpp-solver
 git log -1 --oneline   # commit mới nhất của nhánh cpp-solver
