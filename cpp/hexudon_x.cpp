@@ -1797,7 +1797,9 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
         vector<Node> nodes;
         vector<pair<DayPlan, vector<DayPlan>>> d1plans;  // kế hoạch ngày d+1 đã tối ưu ở tầng 1
         for (int i = 0; i < (int)roots.size(); i++) nodes.push_back({roots[i], i, -1, {}});
-        int expansions = roots.size() + max(0, L - 1) * (opt.rbeam + (g_chain ? 1 : 0));
+        // --chain: nút chuỗi chỉ có khi gốc mang chuỗi hôm qua (warm khớp); khi đó dành thêm một chỗ mỗi tầng 2..L
+        int extra = (g_chain && root.chain) ? 1 : 0;
+        int expansions = roots.size() + max(0, L - 1) * (opt.rbeam + extra);
         int keptChain = 0;
         for (int lv = 1; lv <= L; lv++) {
             vector<Node> next;
@@ -1830,6 +1832,9 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
                 if (keepX >= 0) { swap(next[opt.rbeam], next[keepX]); next.resize(opt.rbeam + 1); keptChain++; }
                 else next.resize(opt.rbeam);
             }
+            // tầng này không giữ thêm nút chuỗi thì trả lại chỗ dành sẵn, để thời gian chia cho các nút thật
+            // (trước 29/11: chỗ thừa dồn ra cuối, lượt mở rộng cuối chỉ được ~1/3 phần, phí ~15% ngân sách)
+            if (extra && lv < L && (int)next.size() <= opt.rbeam) expansions--;
             nodes = std::move(next);
             g_lookL = lv;
             info += " L" + to_string(lv) + ":" + to_string((int)nodes[0].st.Dsum) + "/" + to_string((int)nodes[0].st.Qsum);
