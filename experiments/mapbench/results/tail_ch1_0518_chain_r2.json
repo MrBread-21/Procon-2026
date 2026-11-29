@@ -1,0 +1,87 @@
+{
+ "args": {
+  "src": "results/live/lanC_1129_0518_Q1/cpp",
+  "map": "experiments/mapbench/maps/real_m28_q1.json",
+  "from_day": 5,
+  "to_day": 8,
+  "warmup": 1,
+  "budget": 28.0,
+  "threads": 4,
+  "flags": "--auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --chain 1",
+  "pair_from": "",
+  "bin": "cpp/hexudon_xc.exe",
+  "tag": "ch1_0518_chain_r2"
+ },
+ "replay": [
+  32,
+  31,
+  32
+ ],
+ "rows": [
+  {
+   "day": 4,
+   "D": 32,
+   "Q": 38,
+   "secs": 24.9,
+   "fuel_end": [
+    55,
+    89,
+    72,
+    100
+   ],
+   "warmup": true
+  },
+  {
+   "day": 5,
+   "D": 32,
+   "Q": 33,
+   "secs": 27.5,
+   "fuel_end": [
+    77,
+    100,
+    14,
+    26
+   ],
+   "warmup": false
+  },
+  {
+   "day": 6,
+   "D": 31,
+   "Q": 31,
+   "secs": 27.4,
+   "fuel_end": [
+    86,
+    35,
+    81,
+    60
+   ],
+   "warmup": false
+  },
+  {
+   "day": 7,
+   "D": 29,
+   "Q": 30,
+   "secs": 26.1,
+   "fuel_end": [
+    52,
+    75,
+    100,
+    16
+   ],
+   "warmup": false
+  },
+  {
+   "day": 8,
+   "D": 30,
+   "Q": 31,
+   "secs": 27.4,
+   "fuel_end": [
+    100,
+    27,
+    51,
+    60
+   ],
+   "warmup": false
+  }
+ ]
+}
