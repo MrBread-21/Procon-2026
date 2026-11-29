@@ -87,7 +87,7 @@ class Legs:
         return self.legs[key]
 
     def road_ticks(self, start, goal, variant):
-        """Các (ô đường, số lượt) mà chặng start -> goal để lại trên mặt đường (ô nguồn của từng bước)."""
+        """Các (ô đường, số lượt) mà chặng từ start tới goal để lại trên mặt đường (ô nguồn của từng bước)."""
         key = start, goal, variant
         if key not in self.ticks:
             _, _, parent, _ = self.tree(start, variant)
@@ -122,7 +122,7 @@ class DayProblem:
         self.hub_arrival = {}
         for hub, arrival in hubs:
             self.hub_arrival[hub] = min(arrival, self.hub_arrival.get(hub, INF))
-        # escort: xe tuần tra có xe tiếp tế đi kèm -> (xe tiếp tế, step xe tiếp tế tới chỗ nó).
+        # escort: xe tuần tra có xe tiếp tế đi kèm, ánh xạ tới (xe tiếp tế, step xe tiếp tế tới chỗ nó).
         self.escort = {}
         self.allowance = allowance
         self.limit = board.fuel_limit
@@ -364,7 +364,7 @@ def cover_types(candidates, deadline, rng, variants, best):
         _, option, problem = candidates[attempt % len(candidates)]
         variant = variants[(attempt // len(candidates)) % len(variants)]
         # Lượt đầu mỗi (phương án, kiểu đường) dựng không nhiễu: trên ngày ngắn bản này thường đủ
-        # loại khi bản có nhiễu không tìm ra (2058 ngày 6: 18/18 so với 15–17).
+        # loại khi bản có nhiễu không tìm ra.
         noise = 0.0 if attempt < len(candidates) * len(variants) else 1.0 + rng.random()
         attempt += 1
         skeleton = construct(problem, variant, deadline, True, rng, noise)
@@ -653,9 +653,8 @@ def find_anchors(problem, runs, deadline, rng):
     return best_anchors, best[0]
 
 
-# (ô còn thông, ô sẽ đông, ô sẽ tắc) cho road_penalties; (0, 0, 0) là planner gốc. Dò tham số 28/10
-# (Q04, Q01, Q06, 2 seed): bộ phạt nhẹ này hơn bộ (0.3/1/3 ... 2/4/10) ở Q01 (620 so với 611), ngang ở
-# Q04/Q06; bộ phạt mạnh hơn kém đi. ROAD_WEIGHTS_FEW dùng khi ít tiến trình.
+# (ô còn thông, ô sẽ đông, ô sẽ tắc) cho road_penalties; (0, 0, 0) là planner gốc. Các bộ phạt nhẹ này
+# tốt hơn hoặc ngang bộ phạt mạnh. ROAD_WEIGHTS_FEW dùng khi ít tiến trình.
 ROAD_WEIGHTS = [(0, 0, 0), (0.1, 0.5, 1.5), (0.2, 1, 3), (0.3, 1, 3), (0, 1, 4), (0.5, 2, 6)]
 ROAD_WEIGHTS_FEW = [(0, 0, 0), (0.2, 1, 3), (0.5, 2, 6)]
 

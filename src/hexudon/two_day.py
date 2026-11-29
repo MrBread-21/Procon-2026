@@ -1,9 +1,8 @@
 """Chọn kế hoạch ngày theo điểm sau ngày hôm sau, chạy song song trong runner thi.
 
 Mỗi tiến trình lập kế hoạch hôm nay với một mức phạt ô đường (tour.ROAD_WEIGHTS), rồi lập thử ngày
-mai từ trạng thái cuối ngày; kế hoạch được chấm bằng điểm (U, D, Q) sau hai ngày. Giải đấu giả lập
-50 đội (experiments/tournament_sim.py, 28/10) cho +12 đến +16 suất và hạng 1-3 trên 5 map Mock, chủ
-yếu nhờ kết thúc ngày ở vị trí và nhiên liệu tốt cho ngày mai, và giữ đủ D ở map ít nhiên liệu.
+mai từ trạng thái cuối ngày; kế hoạch được chấm bằng điểm (U, D, Q) sau hai ngày. Lợi ích chủ yếu đến
+từ việc kết thúc ngày ở vị trí và nhiên liệu tốt cho ngày mai, và giữ đủ D ở map ít nhiên liệu.
 
 Trận tính giờ: mặt đường ngày mai do mọi đội tạo ra (lượt của một đội chỉ vài phần trăm), nên khi
 nhìn trước giả định mặt đường ngày mai giống hôm nay. Practice: một đội nên giữ mặt đường mô phỏng.

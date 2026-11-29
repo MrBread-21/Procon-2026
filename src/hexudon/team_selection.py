@@ -81,19 +81,15 @@ SCREEN_D_SLACK = 2
 def screen_key(score, bound):
     """Khóa chọn đội hình vào vòng tinh chỉnh từ điểm sàng lọc.
 
-    Sàng lọc chỉ có vài phần mười giây mỗi ngày nên D hụt 1–2 điểm là nhiễu: ở Q06, đội hình một
-    xe tiếp tế được D 149 khi sàng lọc nên bị loại, dù chạy đủ giờ đạt (15, 150, 747) so với
-    (15, 150, 617) của đội hình được chọn. D được nới tối đa SCREEN_D_SLACK nhưng không vượt cận.
+    Sàng lọc chỉ có vài phần mười giây mỗi ngày nên D hụt 1-2 điểm là nhiễu và có thể loại nhầm đội hình
+    tốt. D được nới tối đa SCREEN_D_SLACK nhưng không vượt cận.
     """
     return score[0], min(score[1] + SCREEN_D_SLACK, bound[1]), score[2]
 
 
-# Ở 70 lượt câu Mock 24/10 chọn đúng nhóm, điểm luôn đạt ít nhất 81,2% cận MST cao nhất (Q18:
-# 285/351, Q06: 847/1039). Một đội hình có cận (U, D không hơn) dưới 81% mức đó vì vậy không thắng
-# được điểm thực tế của nhóm dẫn đầu, nhưng khi tám câu tranh CPU, sàng lọc nhiễu vẫn chọn nhầm
-# chúng: Q01 toàn tuần tra (cận 640/825) được 318 so với 716, Q06 hai xe tiếp tế (cận 832/1039)
-# được 683 so với 855. Bỏ trước khi sàng lọc còn để dành giờ cho các đội hình còn lại. Q11 toàn
-# tuần tra (cận 315/366, 86%) vẫn được mô phỏng.
+# Đội hình tốt nhất thường đạt ít nhất khoảng 81% cận MST cao nhất. Đội hình có cận (U, D không hơn) dưới
+# mức đó gần như không thể thắng, nhưng sàng lọc nhiễu vẫn có thể chọn nhầm nó, nên bỏ trước khi sàng lọc
+# để dành thời gian cho các đội hình còn lại.
 GROUP_BOUND_RATIO = 0.81
 
 
@@ -119,8 +115,8 @@ def select_types_parallel(board, seconds=20.0, strategy="tour", limit=16, worker
     days = len(board.day_steps)
     # Chừa khoảng hai giây cho việc khởi động tiến trình trên Windows và ghi kết quả.
     usable = max(0, seconds - 2.0)
-    # Hết giờ trước khi mô phỏng xong: dùng một xe tiếp tế gần tâm các điểm (candidates[1]). Trên 9
-    # bản đồ Practice, đội hình một xe tiếp tế luôn hơn toàn tuần tra (ví dụ Q01 khoảng 600 so với 303).
+    # Hết giờ trước khi mô phỏng xong: dùng một xe tiếp tế gần tâm các điểm (candidates[1]), vì đội hình
+    # một xe tiếp tế thường hơn hẳn toàn tuần tra.
     fallback = candidates[1] if len(candidates) > 1 and sum(candidates[1]) == 1 else candidates[0]
     best_types, best_score, records = fallback[:], None, []
     if usable <= 0:
@@ -162,7 +158,7 @@ def select_types_parallel(board, seconds=20.0, strategy="tour", limit=16, worker
         if not screened:
             # Bản đồ quá lớn so với hạn giờ: khi mọi đội hình chạy song song cùng tốc độ thì so được
             # theo số ngày đã mô phỏng rồi đến điểm tại ngày đó. Ít tiến trình hơn thì đội hình nộp
-            # trước luôn đi xa hơn (Mock Q01 vòng 1–2: ra toàn tuần tra), nên giữ đội hình dự phòng.
+            # trước luôn đi xa hơn, nên giữ đội hình dự phòng.
             partial = [r for r in records if r["days"] and 0 in r["types"]]
             if partial and workers >= len(candidates):
                 best = max(partial, key=lambda r: (len(r["days"]), tuple(r["score"])))
@@ -173,7 +169,7 @@ def select_types_parallel(board, seconds=20.0, strategy="tour", limit=16, worker
         # Cận nhỏ hơn điểm đã đạt (thứ tự từ điển) chứng minh đội hình đó không thể thắng.
         alive = [r for r in screened if bounds[tuple(r["types"])] >= best_score]
         ranked = sorted(alive, key=lambda r: screen_key(r["score"], bounds[tuple(r["types"])]), reverse=True)
-        # Sàng lọc quá ngắn nên rất nhiễu (Q07: cùng đội hình được 623 rồi 394 ở hai lượt), không đủ
+        # Sàng lọc quá ngắn nên rất nhiễu (cùng đội hình có thể lệch vài trăm suất giữa hai lượt), không đủ
         # để loại cả một nhóm số xe tiếp tế. Mỗi nhóm còn khả năng thắng có một đại diện, nhóm có cận
         # cao hơn vào trước, phần còn lại lấy theo điểm sàng lọc.
         representatives = {}
@@ -186,12 +182,12 @@ def select_types_parallel(board, seconds=20.0, strategy="tour", limit=16, worker
                 finalists.append(trial["types"])
         finalists = finalists[:min(workers, 4)]
         # Không kịp tinh chỉnh (ít tiến trình hoặc sắp hết giờ) thì tin nhóm có cận cao nhất hơn
-        # một lần sàng lọc nhiễu; trên 9 bản đồ Practice nhóm đó luôn là số xe tiếp tế tốt nhất.
+        # một lần sàng lọc nhiễu.
         best_types = finalists[0][:]
         remaining = deadline - time.perf_counter() - 1.0
         refine_seconds = remaining * 0.7 / (days * 1.5)
         if len(finalists) > 1 and refine_seconds > screen_seconds:
-            # Một lần mô phỏng dao động ±15–20 Q, cỡ chênh lệch giữa các đội hình tốt; dùng hết tiến
+            # Một lần mô phỏng dao động ±15-20 Q, cỡ chênh lệch giữa các đội hình tốt; dùng hết tiến
             # trình rảnh để chạy mỗi đội hình nhiều seed, so theo (U, D thấp nhất, Q trung bình).
             repeats = max(1, workers // len(finalists))
             refined = collect(submit(pool, finalists, refine_seconds, repeats), "refine")
@@ -199,8 +195,8 @@ def select_types_parallel(board, seconds=20.0, strategy="tour", limit=16, worker
             for trial in refined:
                 groups.setdefault(tuple(trial["types"]), []).append(trial)
             if groups:
-                # D thấp nhất qua vài lượt ngắn vẫn nhiễu 1–2 điểm (Mock Q04, 24/10: đội hình hai xe tiếp tế
-                # thắng nhờ D 200 so với 199 dù kém hơn 200 suất, chạy thật được 470 so với 710–720).
+                # D thấp nhất qua vài lượt ngắn vẫn nhiễu 1-2 điểm, nên không để chênh lệch D nhỏ đó
+                # thắng một đội hình hơn hẳn về suất.
                 kinds, trials = max(groups.items(),
                                     key=lambda item: screen_key(average_trials(item[1]), bounds[item[0]]))
                 best_types, best_score = list(kinds), average_trials(trials)

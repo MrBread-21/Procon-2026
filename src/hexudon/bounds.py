@@ -62,7 +62,7 @@ def ng_visits(times, starts, horizon, size=NG_SIZE):
 
     Mỗi điểm nhớ `size` điểm gần nó nhất; đường không được quay lại điểm đang nhớ. Mọi đường thật
     (không lặp điểm) đều thỏa nên đây là cận trên. Nó loại các vòng lặp rẻ quanh một cụm điểm mà cận
-    cây khung không loại được, nên chặt hơn hẳn ở ngày ngắn (Q06, 91 step: 15 so với 18 điểm).
+    cây khung không loại được, nên chặt hơn hẳn ở ngày ngắn.
     times[i][j]: step ngắn nhất từ điểm i tới j theo đúng chiều; starts: (điểm, step tới điểm đó).
     """
     n = len(times)

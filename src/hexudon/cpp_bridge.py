@@ -28,8 +28,8 @@ from .simulator import simulate_day
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
-# --multi-easy 5: trận ≥ 5 đội thì đề HARD chơi dễ (contest_sim 24/30 đội: HARD tốn Q mà không giữ thêm D).
-# --hard-busy-max 3: HARD theo cover mà busy × players > 3 (đường gần như không tắc) thì chơi dễ (Practice Q3 +17 Q).
+# --multi-easy 5: trận từ 5 đội trở lên thì đề HARD chơi dễ (nhiều đội thì đặt trước đường tốn Q mà không giữ thêm D).
+# --hard-busy-max 3: đề HARD theo cover mà busy × players > 3 (đường gần như không tắc) thì chơi dễ.
 DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2",
                  "--multi-easy", "5", "--hard-busy-max", "3")
 SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
@@ -39,8 +39,8 @@ SHORT_NEXT_FRAC = 0.6  # ngày sau "ngắn": ít hơn 0,6 × số bước trung 
 def easy_cap(config, day, easy_seconds, short_seconds=0.0):
     """Giây cho C++ trên đề dễ ngày `day` (0-based): easy_seconds; ngày ngay trước ngày ngắn được short_seconds nếu lớn hơn.
 
-    Ngày trước ngày ngắn quyết định vị trí xuất phát của ngày ngắn (chỗ DAU 2 hơn mình nhiều nhất: Q06 d6 56/49). Thời
-    gian phản hồi là tiêu chí cuối nên đổi vài giây ở 2-3 ngày/trận lấy Q. short_seconds = 0: tắt (như cũ).
+    Ngày trước ngày ngắn quyết định vị trí xuất phát của ngày ngắn. Thời gian phản hồi là tiêu chí cuối nên có thể
+    đổi vài giây ở 2-3 ngày/trận lấy Q. short_seconds = 0: tắt.
     """
     steps = config.get("daySteps") or []
     if short_seconds and short_seconds > easy_seconds and 0 <= day < len(steps) - 1:
@@ -123,9 +123,8 @@ def pair_env(config, patrols, threads, fuel=None):
     """Biến môi trường cho pair_study: số luồng; fuel=True thêm ràng buộc xăng hai ngày theo bình (FUELCAP) với
     số xe được tiếp xăng qua đêm = số xe tiếp tế (EXEMPT1).
 
-    Mặc định KHÔNG ràng buộc xăng (đặt HEXUDON_PAIR_FUEL=1 để bật): khung chỉ hướng đường đi (cấm đường, gieo
-    lộ trình), solver `day` tự giữ xăng. Đo 25/11, auto2 22 s: m28_q4 có khung không xăng 320/405 và 320/397,
-    khung có xăng 319/399, không khung 319; m28_q1 khung không xăng 314 so với không khung 313–317 (hoà)."""
+    Mặc định không ràng buộc xăng (đặt HEXUDON_PAIR_FUEL=1 để bật): khung chỉ định hướng đường đi (cấm đường, gieo
+    lộ trình), còn solver `day` tự giữ xăng. Đo cả trận, khung không ràng buộc xăng cho kết quả bằng hoặc tốt hơn."""
     if fuel is None:
         fuel = os.environ.get("HEXUDON_PAIR_FUEL") == "1"
     env = dict(os.environ, THREADS=str(threads))
@@ -292,7 +291,7 @@ def short_pairs(config, kinds, folder, binary=None, timeout=10.0):
 class PairWorker(threading.Thread):
     """Chế độ một máy: tính khung cặp ngày ngắn trong nền trên chính máy thi.
 
-    starts_at(day) -> thời điểm monotonic bắt đầu ngày `day` (0-based). Mỗi cặp chạy pair_study với
+    starts_at(day) trả thời điểm monotonic bắt đầu ngày `day` (0-based). Mỗi cặp chạy pair_study với
     `threads` luồng tới sát hạn chót (trừ margin); cặp không còn ≥ min_seconds thì bỏ. Khung ghi thẳng vào
     thư mục cpp (pair_study ghi .tmp rồi đổi tên), CppSession nạp ở lần gọi day kế tiếp.
     """
@@ -370,7 +369,7 @@ class CppSession:
         if frames:
             cmd += ["--pair-wait", ",".join(str(f) for f in frames)]
         # Hai máy: hôm qua nộp bài máy B thì warm.txt của A không khớp trạng thái (warm 0, mất carry và chuỗi
-        # --chain); solver thử thêm warm của run B thắng hôm qua (tự kiểm khớp, lệch thì bỏ). Exe cũ bỏ qua cờ này.
+        # --chain); solver thử thêm warm của run B thắng hôm qua (tự kiểm khớp, lệch thì bỏ).
         alt = self.peer_dir / peer_warm_name(day - 1) if self.peer_dir is not None and day >= 1 else None
         if alt is not None and alt.exists():
             cmd += ["--warm-alt", str(alt)]
@@ -390,7 +389,7 @@ class CppSession:
             self.process.wait()
         finally:
             self.log.close()
-        # Hết giờ hoặc lỗi giữa chừng: solver có thể đã ghi bài sớm (anytime, đổi tên nguyên tử) -> vẫn dùng,
+        # Hết giờ hoặc lỗi giữa chừng: solver có thể đã ghi bài sớm (anytime, đổi tên nguyên tử) nên vẫn dùng,
         # simulate_day bên dưới kiểm tra lại. Không có file thì mới mất ngày.
         if not self.out_path.exists():
             return None
@@ -436,7 +435,7 @@ class CppSession:
         def key(actions, look, other_look):
             r = simulate_day(self.board, self.state, actions, steps).state
             same = look is not None and other_look is not None and look[0] == other_look[0] and look[0] > 0
-            same = same and os.environ.get("HEXUDON_PICK") != "today"  # đo: chỉ xét loại/suất hôm nay
+            same = same and os.environ.get("HEXUDON_PICK") != "today"  # HEXUDON_PICK=today: chỉ xét loại/suất hôm nay (dùng khi đo)
             return (len(r.brands), r.daily_sum) + ((look[1], look[2]) if same else ()) + (r.portions,)
 
         try:  # lỗi bất ngờ ở phần máy B không được làm mất bài của máy A

@@ -202,7 +202,7 @@ class MatchRunner:
                             road_history=checked.state.road_history)
         write_json(self.folder/f'day_{day+1:02d}_output.txt', candidate)
         self.save()
-        print(f'Ngày {day+1}: nộp lại ({label}) bài tốt hơn {old_key} → {new_key}.', flush=True)
+        print(f'Ngày {day+1}: nộp lại ({label}) bài tốt hơn {old_key} thành {new_key}.', flush=True)
         return True
 
     def check_token(self, config):
@@ -365,8 +365,8 @@ class MatchRunner:
             elif (deadline is None and self.cpp.get('practice_selection') and not self.cpp.get('single')
                   and self.cpp.get('early', True)):
                 # Practice không có cửa sổ chọn xe: giữ đúng như khi thi (agent_selection_time_limit, 30 s) để máy B
-                # (--practice-lead cùng giá trị) có đủ giờ tính khung cặp ngày như khi thi (Q4: 42 s -> ~72 s) và
-                # solver ngày 1 chạy sớm trong đó như trận tính giờ.
+                # (--practice-lead cùng giá trị) có đủ giờ tính khung cặp ngày như khi thi, và solver ngày 1 chạy
+                # sớm trong đó như trận tính giờ.
                 self.start_early(board, kinds, started + self.cpp['practice_selection'], remote, practice=True)
 
     def run(self):
@@ -595,9 +595,9 @@ class MatchRunner:
 
     def start_early(self, board, kinds, opening, remote, practice=False):
         """Trận tính giờ: trạng thái đầu ngày 1 đã biết ngay khi chọn xe xong (State.initial), nên chạy luôn solver
-        ngày 1 trong phần còn lại của cửa sổ chọn xe thay vì ngồi chờ (đề 30 s: chọn xe + prep xong ở giây ~21, ngày
-        1 mở ở giây 30 -> thêm ~9 s). Ngân sách tính tới hạn ngày 1 như bình thường (mở + daySeconds[0] - margin);
-        đề dễ vẫn giới hạn easy_seconds (khi đó bài có sẵn lúc ngày 1 mở -> nộp ngay). Máy B thấy state_01.txt sớm
+        ngày 1 trong phần còn lại của cửa sổ chọn xe thay vì ngồi chờ (cửa sổ 30 s: chọn xe và prep xong ở khoảng giây
+        21, nên ngày 1 được thêm khoảng 9 s). Ngân sách tính tới hạn ngày 1 như bình thường (mở + daySeconds[0] - margin);
+        đề dễ vẫn giới hạn easy_seconds (khi đó bài có sẵn lúc ngày 1 mở nên nộp ngay). Máy B thấy state_01.txt sớm
         nên cũng bắt đầu sớm. start_cpp ngày 1 dùng lại phiên này nếu trạng thái máy chủ khớp, không thì dừng nó."""
         if self.algorithm != 'cpp' or self.dry_run or opening - self.clock.monotonic() < EARLY_MIN:
             return
@@ -618,7 +618,7 @@ class MatchRunner:
             base = limits[0] if limits and limits[0] else 30.
             cpp_budget = max(1.0, opening + base - self.clock.monotonic() - self.cpp.get('margin', CPP_MARGIN))
         if not practice and self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
-            # Đề dễ: tính tới lúc ngày 1 mở (bài có sẵn -> nộp ngay, thời gian phản hồi ~0), ít nhất easy_seconds.
+            # Đề dễ: tính tới lúc ngày 1 mở (bài có sẵn nên nộp ngay, thời gian phản hồi gần 0), ít nhất easy_seconds.
             cap = easy_cap(self.config, 0, self.cpp['easy_seconds'], self.cpp.get('short_seconds') or 0.)
             cpp_budget = min(cpp_budget, max(cap, opening - self.clock.monotonic() - .3))
         threads = self.cpp.get('threads', 8)
@@ -662,18 +662,17 @@ class MatchRunner:
         staged (trận tính giờ, có nộp lại): lập nhanh một bài bằng tour Python để nộp ngay, C++ chạy
         song song tới gần hết ngân sách, improve() nộp lại bài C++ qua session.choose().
         Không staged (Practice / chạy thử): chờ C++ rồi dùng luôn; C++ lỗi thì về tour Python.
-        Trả (actions, metrics, budget đã dùng cho bài đầu) hoặc (None, None, budget) để đi nhánh cũ.
+        Trả (actions, metrics, budget đã dùng cho bài đầu) hoặc (None, None, budget) để dùng tour Python.
         """
         # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
-        # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST), thay vì dừng sớm reserve+1,5 s.
+        # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST).
         cpp_budget = max(1.0, budget + self.reserve - self.cpp.get('margin', CPP_MARGIN))
         if getattr(self, 'cpp_mode', None) is None:
             # Chạy lại giữa trận (không qua cửa sổ chọn xe): lấy chế độ solver đã lưu, không thì đề dễ bị chạy đủ giờ.
             self.cpp_mode = saved_mode(self.folder/'cpp')
         if self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy' and mode != 'practice':
             # Đề dễ (--auto 2 chọn easy: D không bị đe doạ): nộp sớm, thời gian phản hồi là tiêu chí phụ.
-            # Practice không tính thời gian phản hồi (bảng xếp hạng ghi 0 s mọi đội) nên chạy đủ ngân sách:
-            # 5 map Practice, 4 luồng, 6 s vs 20-23 s: Q q2-q5 +18 (seed 1) và +48 (seed 3), D q1/q4 +1..+3.
+            # Practice không tính thời gian phản hồi (bảng xếp hạng ghi 0 s mọi đội) nên chạy đủ ngân sách.
             # --cpp-short-seconds: ngày ngay trước ngày ngắn được thêm giờ (mặc định 0 = tắt).
             cpp_budget = min(cpp_budget, easy_cap(self.config, day, self.cpp['easy_seconds'],
                                                   self.cpp.get('short_seconds') or 0.))
@@ -787,7 +786,7 @@ class MatchRunner:
                             road_history=checked.state.road_history)
         write_json(self.folder/f'day_{day+1:02d}_output.txt', better)
         self.save()
-        print(f'Ngày {day+1}: đã nộp lại bài tốt hơn {old_key} → {new_key}.', flush=True)
+        print(f'Ngày {day+1}: đã nộp lại bài tốt hơn {old_key} thành {new_key}.', flush=True)
 
     def improve_two_day(self, board, state, day, entry, deadline, mode):
         """Nộp lại phương án có điểm sau ngày mai cao hơn bài đã nộp (một lần, nếu còn giờ)."""
@@ -936,8 +935,7 @@ def main():
                         help='Giây trước hạn ngày mà solver C++ phải xong để kịp kiểm tra và nộp (mặc định 2: máy chủ qua LAN)')
     parser.add_argument('--cpp-easy-seconds',type=float,default=0.,
                         help='Giây cho solver C++ mỗi ngày khi prep xếp đề là dễ (--auto 2). Mặc định 0 = đủ ngân sách như '
-                             'đề khó: xếp hạng U, D, Q rồi mới tới thời gian phản hồi; map dạng Practice 6 s vs 20–23 s '
-                             '+18/+48 Q tổng 4 map (Mock 8 câu thì ngang: 5591 vs 5588). Đặt 6 để nộp sớm như trước')
+                             'đề khó, vì xếp hạng theo U, D, Q rồi mới tới thời gian phản hồi')
     parser.add_argument('--cpp-short-seconds',type=float,default=0.,
                         help='Đề dễ: ngày ngay trước ngày ngắn (< 0,6 × số bước TB) được chừng này giây thay vì '
                              '--cpp-easy-seconds (vd. 12; máy B cần --short-seconds bằng giá trị này); 0 = tắt')
@@ -947,14 +945,14 @@ def main():
                         help='Practice hai máy: giữ cửa sổ chọn xe S giây trước ngày 1 như khi thi (30), solver ngày 1 '
                              'chạy sớm trong đó; máy B cần --practice-lead S. 0 = tắt (Practice sang ngày 1 ngay)')
     parser.add_argument('--cpp-flags',default='',
-                        help='Cờ cho solver C++ mode day; rỗng = --auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2')
+                        help='Cờ cho solver C++ mode day; rỗng = DEFAULT_FLAGS trong cpp_bridge.py')
     parser.add_argument('--mode',choices=['auto','timed','practice'],default='auto')
     parser.add_argument('--seconds',type=float,
                         help='Trần giây lập kế hoạch mỗi ngày; mặc định daySeconds của config trừ --reserve')
     parser.add_argument('--reserve',type=float,default=4.,
                         help='Giây chừa trong mỗi thời hạn để lấy /day, kiểm tra và nộp bài')
     parser.add_argument('--no-hai-ngay',action='store_true',
-                        help='Tắt chọn bài nộp lại theo điểm sau ngày mai (dùng cách cũ theo điểm hôm nay)')
+                        help='Tắt chọn bài nộp lại theo điểm sau ngày mai (chọn theo điểm hôm nay)')
     parser.add_argument('--no-resubmit',action='store_true',
                         help='Trận tính giờ: không nộp sớm rồi nộp lại bài tốt hơn')
     parser.add_argument('--selection-seconds',type=float,

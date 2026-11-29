@@ -204,8 +204,8 @@ def peer_day(binary, problem, text, day, folder, dest, budget, threads, flags, r
     mỗi lượt đủ `threads`, chỉ dùng khi đo), rồi gửi bài tốt nhất theo plan_key. Khung cặp ngày lấy từ dest (chỉ
     khung khả thi đã gửi máy A: hai máy dùng cùng khung). Trả dòng score hoặc None.
 
-    Warm: mỗi run có warm riêng; hôm qua nộp bài máy A (hoặc run khác thắng) thì warm đó không khớp trạng thái ->
-    solver thử --warm-alt: bản chép warm.txt của máy A (warm_alts) rồi warm của run thắng hôm qua (dest/
+    Warm: mỗi run có warm riêng; hôm qua nộp bài máy A (hoặc run khác thắng) thì warm đó không khớp trạng thái,
+    nên solver thử --warm-alt: bản chép warm.txt của máy A (warm_alts) rồi warm của run thắng hôm qua (dest/
     day_XX_seedB.warm). Warm của run thắng hôm nay gửi kèm bài để máy A nạp khi chọn bài B.
     """
     state_path = folder / f"state_{day + 1:02d}.txt"
@@ -332,8 +332,8 @@ def portfolio_loop(api, args, config, dest, folder, busy):
         asked = time.monotonic()
         easy = bool(args.easy_seconds) and saved_mode(dest) == "easy"
         try:
-            # Đề dễ: cả ngày chỉ có ~easy_seconds, máy chủ chậm không được ăn hết thời gian (Practice Q5 ngày 7 bị bỏ
-            # vì GET chậm); quá 1,5 s thì ước hạn theo config như khi mất mạng.
+            # Đề dễ: cả ngày chỉ có khoảng easy_seconds, không để máy chủ chậm ăn hết thời gian; GET quá 1,5 s thì
+            # ước hạn theo config như khi mất mạng.
             remote = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=1.5 if easy else 5)
         except Exception:
             remote = {}
@@ -398,8 +398,7 @@ def main():
     parser.add_argument("--seed", type=int, default=2, help="Seed solver của máy B (máy A dùng 1)")
     parser.add_argument("--portfolio-runs", type=int, default=None,
                         help="Số seed máy B chạy song song mỗi ngày (chia đều --threads), gửi bài tốt nhất; mặc định "
-                             "--threads // 5 trong [1, 4] (16 luồng: 3 seed × 5 luồng). 8 Mock, 6 s: A + 3 seed B "
-                             "5601/5601 vs A + 1 seed 5583/5589 vs một máy 5567/5583")
+                             "--threads // 5 trong [1, 4] (16 luồng: 3 seed × 5 luồng)")
     parser.add_argument("--easy-seconds", type=float, default=0.0,
                         help="Đề dễ (cache.bin.mode của máy A = easy): dừng kịp trước khi máy A chốt bài sau ngần ấy "
                              "giây (bằng --cpp-easy-seconds của client); 0 (mặc định) = luôn chạy tới sát hạn ngày")
@@ -417,11 +416,10 @@ def main():
     parser.add_argument("--practice-seconds", type=float, default=0.0,
                         help="Practice: giây mỗi ngày bằng --seconds của máy A (vd. 60); 0 = daySeconds của config")
     parser.add_argument("--practice-lead", type=float, default=0.0,
-                        help="Practice: máy A chạy --practice-selection S (giữ cửa sổ chọn xe S giây như khi thi) -> "
+                        help="Practice: máy A chạy --practice-selection S (giữ cửa sổ chọn xe S giây như khi thi): "
                              "hạn khung cặp ngày tính thêm phần còn lại của S kể từ lúc máy B khởi động. 0 = tắt")
     parser.add_argument("--pair-min-seconds", type=float, default=60.0,
-                        help="Cặp ngày ngắn còn ít hơn chừng này giây tới hạn chót thì bỏ, không tính khung. Practice "
-                             "Q4: cặp 5-6 hạn đầu ngày 3 chỉ còn ~42 s, server 4 luồng 40 s vẫn ra khung khả thi -> 30")
+                        help="Cặp ngày ngắn còn ít hơn chừng này giây tới hạn chót thì bỏ, không tính khung")
     args = parser.parse_args()
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
