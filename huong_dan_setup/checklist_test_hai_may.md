@@ -48,7 +48,7 @@ python -X utf8 -m hexudon.machine_b <game_id> --dest "\\192.168.50.1\live\tap_Q1
 - [ ] Máy B in `Portfolio ngày N: ...` mỗi ngày, không có dòng `!!!`
 - [ ] Máy A không in `KHÔNG thấy nhịp tim máy B`
 - [ ] Chạy hết 10 ngày, máy A in kết quả cuối
-- [ ] **Reset câu đó ngay** (mục 6 của [README.md](README.md)) để không lộ điểm
+- [ ] **Reset câu đó ngay** (mục "Reset Practice" của [README.md](README.md)) để không lộ điểm
 - [ ] Lần sau dùng `--run-dir` mới (ví dụ `tap_Q1_b`), cả hai máy đổi theo
 
 Mỗi câu khoảng 5-6 phút. Năm câu, mỗi câu hai lượt, mất khoảng 1 giờ.

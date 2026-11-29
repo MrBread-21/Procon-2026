@@ -10,7 +10,8 @@ Luật xếp hạng: **U** (số loại udon cả trận), rồi **D** (tổng s
 |---|---|
 | Thi bằng hai máy (build, cắm dây, lệnh chạy, tập dượt Practice) | [huong_dan_setup/thi_hai_may.md](huong_dan_setup/thi_hai_may.md) |
 | Cài máy B chạy Windows | [huong_dan_setup/may_B_windows.md](huong_dan_setup/may_B_windows.md) |
-| Cài đặt chung, token, chạy planner Python cũ | [huong_dan_setup/README.md](huong_dan_setup/README.md) |
+| Cài đặt (Windows, Linux) và lệnh chạy một máy, hai máy | [huong_dan_setup/README.md](huong_dan_setup/README.md) |
+| Planner Python cũ, công cụ phân tích map | [docs/planner_python_cu.md](docs/planner_python_cu.md) |
 | Các chế độ của solver C++, định dạng file, cờ | [cpp/README.md](cpp/README.md) |
 | Số đo chi tiết, bộ đo, các hướng đã thử | [docs/cpp_solver_nhat_ky.md](docs/cpp_solver_nhat_ky.md) |
 
