@@ -6,6 +6,8 @@ Ngày thi tính giờ có thêm lưu ý riêng ở [docs/contest_day.md](../docs
 
 Mọi lệnh viết cho PowerShell và **chạy trong thư mục `BTL_TTUD`** (cùng cấp `play_match.py`).
 
+Thi hai máy bằng solver C++ (máy A nộp bài, máy B Windows tính phụ): xem [may_B_windows.md](may_B_windows.md).
+
 ## 1. Yêu cầu
 
 | Thành phần | Yêu cầu                                                                                                                   |

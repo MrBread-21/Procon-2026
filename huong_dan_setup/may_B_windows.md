@@ -2,7 +2,19 @@
 
 Máy B là máy phụ: tính khung cho các cặp ngày ngắn và lập thêm bài bằng seed khác, rồi ghi file sang thư mục chia sẻ của máy A. Máy B **không bao giờ nộp bài**, chỉ đọc trạng thái trận (GET). Máy A chọn bài tốt hơn giữa hai máy rồi nộp. Nếu máy B hỏng hoặc mất kết nối, máy A tự chạy một mình sau khoảng 6 giây.
 
-Làm xong mục 1 tới 6 trước ngày thi. Mục 7 là lệnh dùng khi thi.
+Làm xong mục 0 tới 6 trước ngày thi. Mục 7 là lệnh dùng khi thi.
+
+## 0. Việc làm trước trên máy A
+
+Máy A (máy nộp bài) chia sẻ thư mục `results\live` để máy B ghi bài sang. Trên máy A, mở **PowerShell quyền Admin** ở thư mục code và chạy:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File experiments\lan\setup_a.ps1 -StaticIp 192.168.50.1
+```
+
+Script đặt IP tĩnh `192.168.50.1` cho cổng dây, mở tường lửa chia sẻ file, tạo tài khoản local `teamb` (hỏi mật khẩu) và chia sẻ thư mục thành `\\192.168.50.1\live`. Nếu cổng dây của máy A không tên là `Ethernet`, thêm `-Adapter "<tên cổng>"` (xem bằng `Get-NetAdapter`).
+
+Sau đó gửi cho người dùng máy B, qua kênh riêng: **tên máy A** (lệnh `hostname`) và **mật khẩu `teamb`**. Sau trận, gỡ trên máy A bằng `Remove-SmbShare live -Force; Remove-LocalUser teamb`.
 
 ## 1. Cài phần mềm
 
