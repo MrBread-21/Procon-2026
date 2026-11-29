@@ -22,6 +22,41 @@ Hướng dẫn từ đầu tới cuối cho trận thi chạy solver C++ trên h
 └────────────────────────┘     └───────────────────────────┘
 ```
 
+## Máy nào làm gì ở từng loại trận
+
+| | Practice | Mock contest | Thi chính thức |
+|---|---|---|---|
+| Đặc điểm | một đội, không tính giờ, chạy lại được | tính giờ như thi, nhiều đội, điểm công khai | tính giờ, nhiều đội, **một lần duy nhất** |
+| Dùng để | đo điểm, tập dượt hai máy | tập dượt đúng giờ giấc và thao tác ngày thi | lấy kết quả |
+| Máy A | chạy client với `--mode practice`, nộp bài | chạy client với `--mode timed`, nộp bài | chạy client với `--mode timed`, nộp bài |
+| Máy B | chạy `machine_b` thêm `--practice --practice-pairs`, không nộp | chạy `machine_b` như thi chính thức, không nộp | chạy `machine_b`, không nộp |
+| Sau trận | **reset câu đó ngay** để không lộ điểm | không reset được; chỉ chạy bản đầy đủ khi cần tập dượt | không reset |
+
+Lệnh cụ thể (thay `ID_TRAN`, `ID_DOI`; máy B Windows chạy `$env:PYTHONPATH = "src"` trước):
+
+**Practice**
+
+```powershell
+# máy A
+python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode practice --cpp-threads 7 --peer-dir
+# máy B
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
+```
+
+**Mock contest và thi chính thức** (cùng lệnh)
+
+```powershell
+# máy B (chạy trước, ngay khi có ID trận)
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --threads 16
+# máy A
+python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
+```
+
+Ghi chú:
+- Practice: máy A có thể dùng tên câu, ví dụ `Q4 --match 28`, kèm `--run-dir` để biết trước thư mục cho máy B (mục 8). ID Practice dạng `<game_id>:<ID_DOI>` thì trong `--dest` chỉ lấy phần `<game_id>` trước dấu `:`.
+- Chỉ có máy A: thay `--peer-dir` bằng `--single-machine`, không chạy lệnh máy B.
+- Mỗi đội/trận chỉ một máy chạy `play_match.py`. Máy B không bao giờ nộp bài.
+
 ## 1. Build trên mỗi máy
 
 Cần Python 3.10 trở lên (không cần thư viện ngoài) và g++ 11 trở lên (Windows: winlibs MinGW-w64 UCRT). Mỗi máy tự build, không chép `.exe` sang máy khác:
