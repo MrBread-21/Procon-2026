@@ -62,3 +62,11 @@ __pycache__/
 /experiments/mapbench/work/
 /cpp_bench_bin/
 *.exe
+
+# Kết quả thí nghiệm mới chỉ giữ trên máy: các đội kéo repo về để tối ưu code, không cần dữ liệu đo.
+# File đã có trong repo vẫn được theo dõi; muốn đưa thêm file mới thì dùng git add -f.
+/experiments/mapbench/results/
+/experiments/results_contest_sim/
+*.zip
+/cpp/hexudon_bp.cpp
+/cpp/pair_study_x.cpp
