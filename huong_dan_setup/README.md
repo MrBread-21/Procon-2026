@@ -101,7 +101,33 @@ python -X utf8 -m hexudon.machine_b ID --dest "\\192.168.50.1\live\ID_ID_DOI\cpp
 PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b ID --dest /mnt/live/ID_ID_DOI/cpp --portfolio
 ```
 
-## 4. Reset Practice
+## 4. Treo máy chạy liên tục
+
+**Practice** (chơi lần lượt Q1 tới Q5, chơi xong lượt nào reset ngay; điểm ghi ở `results/practice_rounds/diem.txt`):
+
+```powershell
+# một máy
+python -X utf8 experiments/practice_loop.py --threads 7
+# hai máy: máy A
+python -X utf8 experiments/practice_loop.py --peer --threads 7
+# hai máy: máy B Windows
+python -X utf8 experiments/practice_loop_b.py --share "\\192.168.50.1\live" --threads 16
+```
+
+```bash
+# hai máy: máy B Linux
+python3 -X utf8 experiments/practice_loop_b.py --share /mnt/live
+```
+
+**Mock** (một máy, vào câu nào vừa mở bước chọn xe; điểm và hạng ghi ở `results/mock_rounds/rankings.txt`):
+
+```powershell
+python -X utf8 experiments/mock_loop.py --threads 7
+```
+
+Tuỳ chọn chung: `--rounds N` (dừng sau N lượt), `--questions Q1 Q3` (chỉ chơi các câu này). Không chạy hai vòng lặp cùng lúc trên một máy. `Ctrl+C` giữa lượt Practice thì câu đó chưa được reset, phải reset tay (mục 5).
+
+## 5. Reset Practice
 
 Chạy xong mỗi lượt Practice thì reset câu đó ngay để không lộ điểm. **Không bao giờ reset trận thi chính thức**, không reset khi client đang chạy.
 
@@ -111,7 +137,7 @@ python -X utf8 -c "import sys; sys.path.insert(0,'src'); from hexudon.live_api i
 
 Kết quả đúng có dạng `{'ok': True, ...}`.
 
-## 5. Lưu ý
+## 6. Lưu ý
 
 - Mỗi trận chỉ **một** máy chạy `play_match.py`.
 - Bị ngắt giữa trận thì chạy lại **đúng lệnh cũ**, client tiếp tục từ checkpoint.
