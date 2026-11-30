@@ -284,6 +284,10 @@ class MatchRunner:
                 print(f'Solver C++ đã dựng cache phân vùng (chế độ {self.cpp_mode}).', flush=True)
             watch = self.peer_watch()
             peer_missing = watch is not None and not watch.alive()
+            remote_deadline = deadline
+            if deadline is None and self.cpp.get('single') and self.cpp.get('practice_selection'):
+                # Practice một máy giả lập giờ thi: cửa sổ chọn xe S giây rồi mỗi ngày theo daySeconds.
+                deadline = started + self.cpp['practice_selection']
             if (self.cpp.get('single') or peer_missing) and deadline is not None:
                 # Chế độ một máy: tính khung cặp ngày ngắn trong nền bằng một nửa số luồng; day dùng nửa còn
                 # lại cho tới khi khung xong (hoặc không có cặp nào thì dùng toàn bộ ngay). Hai máy mà chưa thấy
@@ -303,7 +307,7 @@ class MatchRunner:
                                     log=lambda m: print(m, flush=True))
                 worker.run()
             if deadline is not None and self.cpp.get('early', True):
-                self.start_early(board, kinds, deadline, remote)
+                self.start_early(board, kinds, deadline, remote, practice=remote_deadline is None)
             elif (deadline is None and self.cpp.get('practice_selection') and not self.cpp.get('single')
                   and self.cpp.get('early', True)):
                 # Practice không có cửa sổ chọn xe: giữ đúng như khi thi (agent_selection_time_limit, 30 s) để máy B

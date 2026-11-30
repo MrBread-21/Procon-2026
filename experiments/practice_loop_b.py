@@ -43,7 +43,7 @@ def main():
         print(f"-- {time.strftime('%H:%M:%S')} lượt {tag}", flush=True)
         proc = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "hexudon.machine_b", gid,
                                  "--dest", str(share / tag / "cpp"), "--portfolio", "--practice", "--practice-pairs",
-                                 "--threads", str(args.threads)], cwd=ROOT, env=env)
+                                 "--practice-lead", "30", "--threads", str(args.threads)], cwd=ROOT, env=env)
         # máy A reset ngay sau lượt nên machine_b có thể không thấy trạng thái finished: lượt mới mở thì dừng nó
         while proc.poll() is None:
             time.sleep(2)

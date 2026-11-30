@@ -104,6 +104,7 @@ def main():
         with client_log.open("w", encoding="utf-8") as handle:
             subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", "cpp",
                             "--mode", "practice", "--cpp-threads", str(args.threads), *mode,
+                            "--practice-selection", "30",
                             "--run-dir", str(run_dir)],
                            cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
         played[name] += 1
