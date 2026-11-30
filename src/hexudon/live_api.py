@@ -17,7 +17,7 @@ class APIError(ValueError):
 
 
 class LiveAPI:
-    def __init__(self, env_file, base_url='https://hexudon.hairbui76.id.vn', timeout=5):
+    def __init__(self, env_file, base_url='https://hexudon.hairbui76.id.vn', timeout=15):
         values = {}
         if Path(env_file).exists():
             for line in Path(env_file).read_text(encoding='utf-8-sig').splitlines():
