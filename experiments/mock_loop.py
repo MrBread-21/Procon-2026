@@ -38,9 +38,11 @@ def main():
     parser.add_argument("--questions", nargs="*", help="Chỉ chơi các câu này (mặc định mọi câu)")
     parser.add_argument("--rounds", type=int, default=0, help="Số vòng rồi dừng (0 = chạy mãi)")
     parser.add_argument("--min-select", type=float, default=22.0)
-    parser.add_argument("--threads", type=int, default=7)
+    parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--algorithm", default="cpp", help="cpp | tour | greedy (greedy: nhẹ CPU, điểm thấp)")
     parser.add_argument("--seconds", type=float, default=0, help="> 0: trần giây lập kế hoạch mỗi ngày")
+    parser.add_argument("--cpp-bin", help="Solver C++ (mặc định của client)")
+    parser.add_argument("--cpp-easy-seconds", type=float, help="Giây C++ mỗi ngày ở đề dễ (--auto 2)")
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
@@ -87,7 +89,10 @@ def main():
                             "--run-dir", str(OUT / f"{stamp}_{name}"),
                             *([f"--cpp-flags={args.cpp_flags}"] if args.cpp_flags else []),
                             *(["--seconds", str(args.seconds)] if args.seconds > 0 else []),
-                            *(["--workers", "1"] if args.algorithm != "cpp" else [])],
+                            *(["--workers", "1"] if args.algorithm != "cpp" else []),
+                            *(["--single-machine"] if args.algorithm == "cpp" else []),
+                            *(["--cpp-bin", args.cpp_bin] if args.cpp_bin else []),
+                            *(["--cpp-easy-seconds", str(args.cpp_easy_seconds)] if args.cpp_easy_seconds else [])],
                            cwd=ROOT, stdout=client_log, stderr=subprocess.STDOUT)
         played[name] += 1
         rounds += 1
