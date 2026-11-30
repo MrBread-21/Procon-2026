@@ -119,7 +119,7 @@ python -X utf8 experiments/practice_loop_b.py --share "\\192.168.50.1\live" --th
 python3 -X utf8 experiments/practice_loop_b.py --share /mnt/live
 ```
 
-**Mock** (một máy, vào câu nào vừa mở bước chọn xe; điểm và hạng ghi ở `results/mock_rounds/rankings.txt`):
+**Mock** (thêm `--peer` ở máy A và chạy `practice_loop_b.py` ở máy B như trên để chơi hai máy; vào câu nào vừa mở bước chọn xe; điểm và hạng ghi ở `results/mock_rounds/rankings.txt`):
 
 ```powershell
 python -X utf8 experiments/mock_loop.py --threads 7

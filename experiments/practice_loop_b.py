@@ -1,4 +1,4 @@
-"""Máy B cho practice_loop.py --peer: mỗi lượt máy A mở thì chạy machine_b cho lượt đó.
+"""Máy B cho practice_loop.py --peer và mock_loop.py --peer: mỗi lượt máy A mở thì chạy machine_b cho lượt đó.
 
     python -X utf8 experiments/practice_loop_b.py --share "\\\\192.168.50.1\\live" [--threads 16]
     python3 -X utf8 experiments/practice_loop_b.py --share /mnt/live
@@ -32,7 +32,9 @@ def main():
         print("Chờ máy A mở lượt đầu", flush=True)
     while True:
         try:
-            tag, gid = (share / "loop_cur.txt").read_text(encoding="utf-8").split()[:2]
+            fields = (share / "loop_cur.txt").read_text(encoding="utf-8").split()
+            tag, gid = fields[:2]
+            timed = fields[2:3] == ["timed"]
         except (OSError, ValueError):
             time.sleep(2)
             continue
@@ -42,8 +44,9 @@ def main():
         last = tag
         print(f"-- {time.strftime('%H:%M:%S')} lượt {tag}", flush=True)
         proc = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "hexudon.machine_b", gid,
-                                 "--dest", str(share / tag / "cpp"), "--portfolio", "--practice", "--practice-pairs",
-                                 "--practice-lead", "30", "--threads", str(args.threads)], cwd=ROOT, env=env)
+                                 "--dest", str(share / tag / "cpp"), "--portfolio",
+                                 *([] if timed else ["--practice", "--practice-pairs", "--practice-lead", "30"]),
+                                 "--threads", str(args.threads)], cwd=ROOT, env=env)
         # máy A reset ngay sau lượt nên machine_b có thể không thấy trạng thái finished: lượt mới mở thì dừng nó
         while proc.poll() is None:
             time.sleep(2)

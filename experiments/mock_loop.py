@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from hexudon.live_api import LiveAPI, list_matches  # noqa: E402
 
 OUT = ROOT / "results" / "mock_rounds"
+LIVE = ROOT / "results" / "live"
 
 
 def ranking(api, game_id):
@@ -44,6 +45,8 @@ def main():
     parser.add_argument("--cpp-bin", help="Solver C++ (mặc định của client)")
     parser.add_argument("--cpp-easy-seconds", type=float, help="Giây C++ mỗi ngày ở đề dễ (--auto 2)")
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
+    parser.add_argument("--peer", action="store_true",
+                        help="Hai máy: máy B chạy experiments/practice_loop_b.py trỏ vào thư mục chia sẻ results/live")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
     match = next(m for m in list_matches(api) if m["id"] == args.match)
@@ -83,14 +86,22 @@ def main():
         stamp = datetime.now().strftime("%m%d_%H%M%S")
         started = time.time()
         say(f"-- {datetime.now():%H:%M:%S} vào {name}")
+        run_dir, mode = OUT / f"{stamp}_{name}", ["--single-machine"]
+        if args.peer and args.algorithm == "cpp":
+            # máy B (practice_loop_b.py) đọc file này qua thư mục chia sẻ: thư mục, game_id, loại trận
+            tag = f"loop_{stamp}_{name}"
+            run_dir, mode = LIVE / tag, ["--peer-dir"]
+            LIVE.mkdir(parents=True, exist_ok=True)
+            (LIVE / "loop_cur.tmp").write_text(f"{tag} {gid} timed\n", encoding="utf-8")
+            (LIVE / "loop_cur.tmp").replace(LIVE / "loop_cur.txt")
         with (OUT / f"{stamp}_{name}.log").open("w", encoding="utf-8") as client_log:
             subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", args.algorithm,
                             "--mode", "timed", "--cpp-threads", str(args.threads),
-                            "--run-dir", str(OUT / f"{stamp}_{name}"),
+                            "--run-dir", str(run_dir),
                             *([f"--cpp-flags={args.cpp_flags}"] if args.cpp_flags else []),
                             *(["--seconds", str(args.seconds)] if args.seconds > 0 else []),
                             *(["--workers", "1"] if args.algorithm != "cpp" else []),
-                            *(["--single-machine"] if args.algorithm == "cpp" else []),
+                            *(mode if args.algorithm == "cpp" else []),
                             *(["--cpp-bin", args.cpp_bin] if args.cpp_bin else []),
                             *(["--cpp-easy-seconds", str(args.cpp_easy_seconds)] if args.cpp_easy_seconds else [])],
                            cwd=ROOT, stdout=client_log, stderr=subprocess.STDOUT)
