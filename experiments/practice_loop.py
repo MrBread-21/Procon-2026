@@ -25,6 +25,19 @@ LIVE = ROOT / "results" / "live"
 MARK = "Kết quả đội mình:"
 
 
+
+def publish(path, text):
+    """Ghi file cho máy B đọc qua thư mục chia sẻ; máy B đang mở file thì Windows chặn đổi tên, nên thử lại."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for _ in range(20):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            time.sleep(0.25)
+    path.write_text(text, encoding="utf-8")
+
 def reset(api, gid, tries=20):
     for attempt in range(tries):
         try:
@@ -97,8 +110,7 @@ def main():
             # máy B đọc file này qua thư mục chia sẻ để biết game_id và thư mục ghi bài của lượt mới
             run_dir, mode = LIVE / tag, ["--peer-dir"]
             LIVE.mkdir(parents=True, exist_ok=True)
-            (LIVE / "loop_cur.tmp").write_text(f"{tag} {gid}\n", encoding="utf-8")
-            (LIVE / "loop_cur.tmp").replace(LIVE / "loop_cur.txt")
+            publish(LIVE / "loop_cur.txt", f"{tag} {gid}\n")
         else:
             run_dir, mode = OUT / f"{stamp}_{name}", ["--single-machine"]
         with client_log.open("w", encoding="utf-8") as handle:

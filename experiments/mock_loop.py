@@ -25,6 +25,19 @@ OUT = ROOT / "results" / "mock_rounds"
 LIVE = ROOT / "results" / "live"
 
 
+
+def publish(path, text):
+    """Ghi file cho máy B đọc qua thư mục chia sẻ; máy B đang mở file thì Windows chặn đổi tên, nên thử lại."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for _ in range(20):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            time.sleep(0.25)
+    path.write_text(text, encoding="utf-8")
+
 def ranking(api, game_id):
     detail = api.request("GET", "/api/game/result", game_id=game_id, timeout=10)["detail"]
     rows = [(str(t), d) for t, d in detail.items() if d and d.get("days_submitted")]
@@ -92,8 +105,7 @@ def main():
             tag = f"loop_{stamp}_{name}"
             run_dir, mode = LIVE / tag, ["--peer-dir"]
             LIVE.mkdir(parents=True, exist_ok=True)
-            (LIVE / "loop_cur.tmp").write_text(f"{tag} {gid} timed\n", encoding="utf-8")
-            (LIVE / "loop_cur.tmp").replace(LIVE / "loop_cur.txt")
+            publish(LIVE / "loop_cur.txt", f"{tag} {gid} timed\n")
         with (OUT / f"{stamp}_{name}.log").open("w", encoding="utf-8") as client_log:
             subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", args.algorithm,
                             "--mode", "timed", "--cpp-threads", str(args.threads),

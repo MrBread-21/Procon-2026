@@ -391,12 +391,14 @@ class MatchRunner:
                 self.wait_next_day(remaining, started)
                 continue
             fetch_deadline = started+remaining if remaining is not None and remaining > 0 else None
+            fetch_started = self.clock.monotonic()
             try:
                 raw = self.request('GET', '/api/game/day', deadline=fetch_deadline)
             except (TimeoutError, URLError, OSError):
                 # Sát hạn ngày hoặc mạng chập chờn: chờ rồi hỏi lại, không dừng runner giữa trận.
                 self.clock.sleep(self.poll)
                 continue
+            fetch_done = self.clock.monotonic()
             if raw['day'] != day:
                 # Máy chủ có thể cập nhật /day chậm hơn /state một chút.
                 self.clock.sleep(.1)
@@ -459,7 +461,9 @@ class MatchRunner:
                 write_json(self.folder/f'day_{day+1:02d}_output.txt', actions)
                 source = (metrics or {}).get('source')  # hai máy: bài được chọn là của máy A hay máy B
                 print(f'Ngày {day+1}: tạo output bằng {self.algorithm}, ngân sách {budget:.2f}s'
-                      f'{f", bài máy {source}" if source else ""}.',flush=True)
+                      f'{f", bài máy {source}" if source else ""}'
+                      f' (lấy /day {fetch_done-fetch_started:.1f}s, lập bài {self.clock.monotonic()-fetch_done:.1f}s).',
+                      flush=True)
                 if self.dry_run:
                     # Bản chạy thử không được đánh dấu như một lần nộp thật khi chạy lại.
                     del self.journal['submitted'][key]
@@ -503,7 +507,13 @@ class MatchRunner:
                 self.journal['last_seen_day'] = day+1
             self.save()
             completed += 1
-            print(f'Ngày {day+1}: máy chủ đã nhận kế hoạch ({mode}).',flush=True)
+            opened = ''
+            if deadline is not None:
+                limits = self.config.get('daySeconds') or []
+                if day < len(limits) and limits[day]:
+                    # thời gian phản hồi máy chủ tính từ lúc ngày mở tới bài cuối được nhận
+                    opened = f', {limits[day]-(deadline-self.clock.monotonic()):.1f}s sau khi ngày mở'
+            print(f'Ngày {day+1}: máy chủ đã nhận kế hoạch ({mode}{opened}).',flush=True)
             if entry.get('stage')=='quick':
                 self.improve(board, state, day, entry, deadline, mode)
             if self.max_days is not None and completed >= self.max_days:
