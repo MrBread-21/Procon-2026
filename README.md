@@ -34,6 +34,14 @@ Practice trận 28, giờ như khi thi (26 s/ngày), hai máy, trung bình 4-10 
 
 Theo điểm cao nhất từng đạt, đội đứng hạng 1 cả 5 câu trên bảng Practice. Mock 8 câu: 5590 so với 5600 của đội mạnh nhất (DAU 2).
 
+Mock 05/12, một máy, giải trước ngày sau: Q bằng trung vị các vòng trước (tổng 8 câu 5594), thời gian phản hồi 7-19 s mỗi trận thay vì 250-420 s (DAU 2: 7-14 s).
+
+| Câu | Q01 | Q02 | Q03 | Q04 | Q05 | Q06 | Q11 | Q18 |
+|---|---|---|---|---|---|---|---|---|
+| Q / phản hồi | 739 / 12 s | 763 / 12 s | 875 / 15 s | 737 / 12 s | 955 / 19 s | 885 / 13 s | 326 / 10 s | 314 / 7 s |
+
+Cùng đêm, hai máy (máy A và máy B cùng chạy trên laptop, mỗi máy 4 luồng): tổng 8 câu 5602, Q05 đạt 963 với 13 s (bằng điểm tốt nhất của DAU 2, phản hồi nhanh hơn). Máy A dùng bài máy B ở 13/74 ngày, mọi ngày đều nộp bài giải trước, không ngày nào lệch trạng thái.
+
 ## Cách hệ thống chạy khi thi
 
 - **Chọn xe** (cửa sổ 30 s): `hexudon pick` mô phỏng nhanh cả trận cho các đội hình rồi xếp theo U, D, Q. Phần thời gian còn lại dùng để chạy trước solver ngày 1.
