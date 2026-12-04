@@ -29,7 +29,7 @@ PRACTICE_PAIR_SECONDS = 240.0  # Practice một máy (--single-machine): giây t
 CPP_MARGIN = 2.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST; máy chủ thi qua LAN)
 EARLY_MIN = 2.0  # cửa sổ chọn xe còn ít hơn chừng này giây sau prep thì không chạy sớm solver ngày 1
 PIPE_LEAD = 0.8  # giải trước: solver ngày sau phải xong trước lúc ngày đó mở chừng này giây
-PIPE_MIN = 8.0  # còn ít hơn chừng này giây thì không giải trước ngày sau (ngày đó chạy như cũ)
+PIPE_MIN = 4.0  # còn ít hơn chừng này giây thì không giải trước ngày sau (ngày đó chạy như cũ); Q gần như không đổi từ 8 s tới 28 s
 
 
 def detect_mode(requested, game_id, remote, day_info=None):
