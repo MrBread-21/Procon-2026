@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 
-from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
+from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, PIPE_MARK, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
                          peer_warm_name, saved_mode, short_pairs, state_digest, write_problem)
 from .live_api import LiveAPI
 
@@ -344,12 +344,17 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             day += 1  # trạng thái cũ: ngày này đã qua
             continue
         left = remote.get("day_deadline_in") if remote.get("day") == day else None
+        if left is None and day >= 1 and remote.get("day") == day - 1 and remote.get("day_deadline_in") is not None:
+            # Máy A giải trước (ghi trạng thái dự đoán của ngày này trong ngày hôm trước): bài phải xong trước lúc
+            # ngày này mở, tức hạn của ngày đang chạy trên máy chủ.
+            left = remote["day_deadline_in"]
         opening = None
         if left is None and day == 0 and remote.get("selection_deadline_in") is not None:
             # Máy A chạy sớm ngày 1 trong cửa sổ chọn xe (ghi state_01.txt trước khi ngày mở): hạn ngày 1 = lúc
             # đóng chọn xe + daySeconds[0]; đề dễ máy A tính tới lúc ngày mở.
             opening = remote["selection_deadline_in"]
-            left = opening + secs[0]
+            # Máy A giải trước ngày sau thì nộp bài ngày 1 ngay lúc ngày 1 mở: bài B phải xong trước lúc đó.
+            left = opening if (dest / PIPE_MARK).exists() else opening + secs[0]
         if left is None or (args.practice and left <= 0):
             # Không rõ hạn (mất mạng) hoặc Practice (máy chủ báo hạn 0 vì không tính giờ): ước theo config.
             left = (args.practice_seconds if args.practice and args.practice_seconds else secs[day]) - 1.0

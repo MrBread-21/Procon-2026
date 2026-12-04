@@ -171,7 +171,7 @@ python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 
 
 Máy B làm ba việc song song:
 - **Khung cặp ngày ngắn:** tính trong nền tới sát hạn chót, chừa 12 s.
-- **Portfolio:** mỗi ngày đọc `state_XX.txt` của máy A, chạy `day` với 3 seed song song, ghi bài tốt nhất vào `day_XX_seedB.txt` (ghi `.tmp` trước rồi đổi tên). Máy B dừng lúc còn 3 s trước hạn ngày; máy A chốt bài lúc còn 2 s.
+- **Portfolio:** mỗi ngày đọc `state_XX.txt` của máy A, chạy `day` với 3 seed song song, ghi bài tốt nhất vào `day_XX_seedB.txt` (ghi `.tmp` trước rồi đổi tên). Máy B dừng lúc còn 3 s trước hạn ngày; máy A chốt bài lúc còn 2 s. Khi máy A giải trước ngày sau, trạng thái của ngày sau xuất hiện trong ngày hôm trước và máy B dừng trước lúc ngày đó mở. **Máy B phải chạy code mới (`git pull`)**, code cũ không biết hạn này nên bài máy B tới muộn và không được dùng (máy A vẫn chạy bình thường).
 - **Nhịp tim:** mỗi giây ghi file `machine_b.alive` vào thư mục của máy A. Dòng log bắt đầu bằng `!!!` là lỗi cần xử lý ngay (ví dụ `!!! KHÔNG ghi được nhịp tim ...`).
 
 ## 7. Tự lùi về một máy

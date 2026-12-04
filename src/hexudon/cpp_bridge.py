@@ -51,6 +51,7 @@ def peer_warm_name(day):
     return f"day_{day + 1:02d}_seedB.warm"
 
 
+PIPE_MARK = "pipeline.txt"  # máy A ghi vào thư mục cpp khi giải trước ngày sau (máy B đọc để biết hạn ngày 1)
 PEER_BEAT = "machine_b.alive"  # máy B ghi lại file này mỗi giây (bộ đếm tăng dần) vào thư mục cpp của máy A
 PEER_STALE = 6.0  # giây không thấy nhịp tim đổi thì coi máy B đã chết / mất mạng
 

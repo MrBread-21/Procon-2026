@@ -143,3 +143,4 @@ Kết quả đúng có dạng `{'ok': True, ...}`.
 - Bị ngắt giữa trận thì chạy lại **đúng lệnh cũ**, client tiếp tục từ checkpoint.
 - Mock chỉ vào được khi câu đang ở `selecting_agents` (xem bằng `python -X utf8 phan_tich_map.py --danh-sach`).
 - Máy chủ BTC đặt trong LAN thì thêm `--base-url http://<IP>:<cổng>` cho cả `play_match.py` và `machine_b`.
+- Trận tính giờ, đề dễ: client giải trước ngày sau trong ngày hôm trước và nộp ngay lúc ngày mở. Log bình thường là `Ngày N: máy chủ đã nhận bài giải trước (timed, khoảng 1s sau khi ngày mở ...)`. Dòng `trạng thái khác lúc chạy trước` nghĩa là dự đoán lệch (thường do đường tắc khác dự đoán), ngày đó tự chạy như cũ. Máy B cần code mới (`git pull`) để kịp góp bài khi giải trước.

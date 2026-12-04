@@ -1,6 +1,7 @@
 """Chạy tự động một trận trên API website Việt Nam, không đặt lại trận."""
 
 import argparse
+from collections import Counter
 import dataclasses
 from functools import partial
 import os
@@ -18,8 +19,8 @@ from .planner import plan_day
 from .simulator import simulate_day
 from .team_selection import select_types
 from .tour import plan_key, reaches_bound, warm_up
-from .cpp_bridge import (CppSession, PairWorker, PeerWatch, auto_of, binary_for, pick_kinds, prepare,
-                         saved_mode, state_text)
+from .cpp_bridge import (DEFAULT_FLAGS, PIPE_MARK, CppSession, PairWorker, PeerWatch, auto_of, binary_for,
+                         pick_kinds, prepare, saved_mode, state_text)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,8 @@ ENDPOINTS = {'practice': '/api/game/practice/actions', 'timed': '/api/game/actio
 PRACTICE_PAIR_SECONDS = 240.0  # Practice một máy (--single-machine): giây tính khung mỗi cặp ngày ngắn trước ngày 1
 CPP_MARGIN = 2.0  # giây trước hạn ngày mà solver C++ phải xong (chờ tiến trình + simulate + POST; máy chủ thi qua LAN)
 EARLY_MIN = 2.0  # cửa sổ chọn xe còn ít hơn chừng này giây sau prep thì không chạy sớm solver ngày 1
+PIPE_LEAD = 0.8  # giải trước: solver ngày sau phải xong trước lúc ngày đó mở chừng này giây
+PIPE_MIN = 8.0  # còn ít hơn chừng này giây thì không giải trước ngày sau (ngày đó chạy như cũ)
 
 
 def detect_mode(requested, game_id, remote, day_info=None):
@@ -55,6 +58,49 @@ def start_key(state):
     """Trạng thái đầu ngày để so phiên chạy sớm với máy chủ: máy chủ liệt kê mọi ô đường (cả ô trạng thái 0),
     State.initial thì không; ô 0 với solver như không ghi, nên bỏ đi trước khi so."""
     return state_text(dataclasses.replace(state, traffic={p: s for p, s in state.traffic.items() if s}))
+
+
+def key_diff(expected, actual):
+    """Các phần khác nhau giữa hai start_key (xe, loại, đường, lượt dừng), để ghi log khi dự đoán sai."""
+    left, right = expected.splitlines(), actual.splitlines()
+    differ = Counter()
+    for a, b in zip(left, right):
+        if a != b:
+            head = a.split(' ', 1)[0]
+            differ[head if head in ('agent', 'brands', 'traffic', 'stay1', 'stay2', 'day', 'kinds') else 'ô đường'] += 1
+    if len(left) != len(right):
+        differ['số dòng'] += 1
+    return ', '.join(f'{k} {v}' for k, v in differ.items()) or 'không rõ'
+
+
+def plays_easy(config, cpp_mode, flags):
+    """Solver chơi kiểu dễ (horizon 1, không đặt trước đường): prep xếp dễ, hoặc đề khó nhưng --multi-easy (số đội đủ
+    nhiều) hay --hard-busy-max (busy × players lớn) chuyển sang chơi dễ, theo đúng quy tắc trong hexudon.cpp."""
+    if cpp_mode == 'easy':
+        return True
+    if cpp_mode != 'hard':
+        return False
+    flags = list(flags or DEFAULT_FLAGS)
+    value = lambda name, default: int(flags[flags.index(name) + 1]) if name in flags[:-1] else default
+    players = config.get('players') or 1
+    busy = config.get('busyThreshold') or 0
+    multi, cap = value('--multi-easy', 0), value('--hard-busy-max', -1)
+    return (multi > 0 and players >= multi) or (cap >= 0 and busy * players > cap)
+
+
+def predict_next(board, config, state, actions, day):
+    """Trạng thái đầu ngày sau nếu máy chủ áp dụng `actions`. Đường tính như máy chủ: lượt dừng hai ngày gần nhất chia
+    cho players của đề; chỉ biết lượt của đội mình nên coi đội khác không làm tắc (trận nhiều đội: đường gần như luôn
+    thông). Sai thì lúc ngày mới mở start_key không khớp và ngày đó chạy như cũ."""
+    nxt = simulate_day(board, state, actions, board.day_steps[day]).state
+    players = config.get('players') or 1
+    total = Counter()
+    for counts in nxt.road_history:
+        for p, c in counts.items():
+            total[int(p)] += c
+    nxt.traffic = {p: (2 if total[p]/players >= board.jammed_threshold else
+                       1 if total[p]/players >= board.busy_threshold else 0) for p in nxt.traffic}
+    return nxt
 
 
 def authoritative_state(board, raw, own, journal):
@@ -381,6 +427,10 @@ class MatchRunner:
                     return
                 continue
             if status not in ('running','playing','in_progress'):
+                selection_left = remote.get('selection_deadline_in')
+                if (selection_left is not None and own.get('types_selected')
+                        and self.fast_next(board, -1, started + selection_left)):
+                    continue
                 self.clock.sleep(self.poll)
                 continue
             remaining = remote.get('day_deadline_in')
@@ -388,6 +438,8 @@ class MatchRunner:
             if done and done['status']=='accepted' and done.get('stage')!='quick':
                 # Đã nộp xong ngày này: ngủ tới sát giờ chuyển ngày rồi hỏi dày (thời gian phản hồi
                 # tính từ lúc ngày mới mở), không lấy lại /day và không hỏi máy chủ liên tục.
+                if remaining is not None and self.fast_next(board, day, started+remaining):
+                    continue
                 self.wait_next_day(remaining, started)
                 continue
             fetch_deadline = started+remaining if remaining is not None and remaining > 0 else None
@@ -431,6 +483,10 @@ class MatchRunner:
             snapshot = {'day': day, 'agents': raw['agents'], 'traffics': raw['traffics'], 'brands': sorted(state.brands)}
             fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
             write_json(self.folder/f'day_{day+1:02d}_state.json', snapshot)
+            if entry and entry.get('fast') and entry['fingerprint'] != fingerprint:
+                # Bài nộp nhanh chưa rõ kết quả, dấu lập từ trạng thái mô phỏng: lập lại bài từ trạng thái máy chủ.
+                del self.journal['submitted'][key]
+                entry = None
             if entry:
                 if entry['fingerprint'] != fingerprint:
                     raise ValueError('Trạng thái đã đổi sau lần nộp chưa rõ kết quả; không gửi lại kế hoạch cũ.')
@@ -516,6 +572,8 @@ class MatchRunner:
             print(f'Ngày {day+1}: máy chủ đã nhận kế hoạch ({mode}{opened}).',flush=True)
             if entry.get('stage')=='quick':
                 self.improve(board, state, day, entry, deadline, mode)
+            if mode == 'timed':
+                self.start_next(board, state, day, entry, deadline)
             if self.max_days is not None and completed >= self.max_days:
                 return
             self.clock.sleep(self.poll)
@@ -545,7 +603,17 @@ class MatchRunner:
             limits = self.config.get('daySeconds') or []
             base = limits[0] if limits and limits[0] else 30.
             cpp_budget = max(1.0, opening + base - self.clock.monotonic() - self.cpp.get('margin', CPP_MARGIN))
-        if not practice and self.cpp.get('easy_seconds') and getattr(self, 'cpp_mode', None) == 'easy':
+            if self.pipelining() and opening - self.clock.monotonic() - PIPE_LEAD >= PIPE_MIN:
+                # Giải trước: bài ngày 1 xong lúc ngày 1 mở để nộp ngay, thời gian của ngày 1 dành giải ngày 2.
+                print('Giải trước ngày sau: bật (đề dễ, trận tính giờ).', flush=True)
+                cpp_budget = opening - self.clock.monotonic() - PIPE_LEAD
+                self.pipe_timed = True
+                try:  # máy B đọc file này: bài ngày 1 phải xong trước lúc ngày 1 mở, không phải trước hạn ngày 1
+                    ((self.peer_folder() or self.folder/'cpp')/PIPE_MARK).write_text('1\n', encoding='utf-8')
+                except OSError:
+                    pass
+        if (not practice and not self.pipelining() and self.cpp.get('easy_seconds')
+                and getattr(self, 'cpp_mode', None) == 'easy'):
             # Đề dễ: tính tới lúc ngày 1 mở (bài có sẵn nên nộp ngay, thời gian phản hồi gần 0), ít nhất easy_seconds.
             cap = self.cpp['easy_seconds']
             cpp_budget = min(cpp_budget, max(cap, opening - self.clock.monotonic() - .3))
@@ -561,21 +629,132 @@ class MatchRunner:
         except Exception as error:
             print(f'Không chạy sớm được solver ngày 1 ({type(error).__name__}: {error}).', flush=True)
             return
-        self.early = (session, start_key(state))
+        self.early = (session, start_key(state), 0)
         print(f'Ngày 1: chạy solver sớm trong cửa sổ chọn xe, còn {opening-self.clock.monotonic():.1f} s tới lúc '
               f'ngày 1 mở; ngân sách {cpp_budget:.1f} s.', flush=True)
 
+    def pipelining(self):
+        """Giải trước ngày sau (trận tính giờ, đề dễ): bài ngày d+1 lập trong suốt ngày d từ trạng thái dự đoán,
+        nộp ngay lúc ngày d+1 mở nếu trạng thái máy chủ khớp. Q như cũ (mỗi ngày vẫn có cả ngày để giải), thời gian
+        phản hồi gần 0. Đề khó (đường tắc, khung cặp ngày ngắn) chạy như cũ."""
+        return (self.algorithm == 'cpp' and bool(self.cpp.get('pipeline')) and not self.dry_run
+                and plays_easy(self.config, getattr(self, 'cpp_mode', None), self.cpp.get('flags')))
+
+    def start_next(self, board, state, day, entry, deadline):
+        """Bài ngày `day` đã chốt: chạy solver cho ngày sau từ trạng thái dự đoán, xong trước lúc ngày sau mở."""
+        if (not self.pipelining() or deadline is None or day + 1 >= len(board.day_steps)
+                or getattr(self, 'early', None) is not None):
+            return
+        budget = deadline - self.clock.monotonic() - PIPE_LEAD
+        if budget < PIPE_MIN:
+            return
+        try:
+            nxt = predict_next(board, self.config, state, entry['actions'], day)
+        except Exception as error:
+            print(f'Ngày {day+2}: không dự đoán được trạng thái ({type(error).__name__}: {error}); chạy như cũ.',
+                  flush=True)
+            return
+        threads = self.cpp.get('threads', 8)
+        worker = getattr(self, 'pair_worker', None)
+        if worker is not None and worker.is_alive():
+            threads = max(1, threads-self.pair_threads)
+        try:
+            session = CppSession(self.config, board, nxt, budget, self.folder/'cpp', binary=self.cpp.get('bin'),
+                                 threads=threads, flags=self.cpp.get('flags', ()), keep_traffic=True,
+                                 peer_dir=self.peer_folder(), peer_wait=True)
+        except Exception as error:
+            print(f'Ngày {day+2}: không chạy được solver giải trước ({type(error).__name__}: {error}).', flush=True)
+            return
+        self.early = (session, start_key(nxt), day + 1)
+        self.pipe_timed = True
+        print(f'Ngày {day+2}: giải trước từ trạng thái dự đoán, ngân sách {budget:.1f} s.', flush=True)
+
+    def fast_next(self, board, day, deadline):
+        """Giải trước, ngày `day` đã nộp xong và bài ngày sau đã có: sát giờ chuyển ngày hỏi thẳng /day (không qua
+        /state), khớp trạng thái dự đoán thì nộp ngay. Trả True nếu đã nộp; False thì vòng chính xử lý như thường
+        (lệch trạng thái, lỗi mạng, chưa tới giờ)."""
+        early = getattr(self, 'early', None)
+        if (early is None or early[2] != day + 1 or not getattr(self, 'pipe_timed', False)
+                or day + 1 >= len(board.day_steps)):
+            return False
+        session, text, _ = early
+        try:
+            session.process.wait(timeout=max(0., deadline - self.clock.monotonic()))
+        except Exception:
+            return False
+        self.clock.sleep(max(0., deadline - self.clock.monotonic() - .05))
+        limits = self.config.get('daySeconds') or []
+        next_deadline = deadline + (limits[day+1] if day + 1 < len(limits) and limits[day+1] else 30.)
+        raw = None
+        while self.clock.monotonic() < deadline + 4.:
+            try:
+                got = self.request('GET', '/api/game/day', deadline=deadline + 4.)
+            except Exception:
+                self.clock.sleep(.05)
+                continue
+            if got.get('day') == day + 1:
+                raw = got
+                break
+            if isinstance(got.get('day'), int) and got['day'] > day + 1:
+                return False
+            self.clock.sleep(.05)
+        if raw is None:
+            return False
+        fetched = self.clock.monotonic()
+        try:
+            state = authoritative_state(board, raw, {}, self.journal)
+            if start_key(state) != text:
+                return False
+            actions, source, _ = session.best()
+            steps = board.day_steps[day+1]
+            checked = simulate_day(board, state, actions, steps) if actions is not None else None
+            if checked is None or not checked.valid:
+                return False
+        except Exception as error:
+            print(f'Ngày {day+2}: nộp nhanh lỗi ({type(error).__name__}: {error}); xử lý như thường.', flush=True)
+            return False
+        self.early = None
+        key = str(day + 1)
+        snapshot = {'day': day + 1, 'agents': raw['agents'], 'traffics': raw['traffics'], 'brands': sorted(state.brands)}
+        write_json(self.folder/f'day_{day+2:02d}_state.json', snapshot)
+        entry = {'status': 'pending', 'actions': actions,
+                 'fingerprint': hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest(),
+                 'algorithm': 'cpp', 'metrics': {'algorithm': 'cpp', 'source': source, 'early': True},
+                 'attempts': 1, 'before_submit_count': 0, 'stage': 'final', 'fast': True}
+        self.journal['submitted'][key] = entry
+        write_json(self.folder/f'day_{day+2:02d}_output.txt', actions)
+        self.save()
+        try:
+            response = self.request('POST', ENDPOINTS['timed'],
+                                    {'game_id': self.game_id, 'day': day + 1, 'actions': actions}, next_deadline)
+        except Exception as error:
+            # Vòng chính thấy bài đang chờ: so số lần nộp trên máy chủ, gửi lại nếu cần (tối đa 3 lần).
+            print(f'Ngày {day+2}: nộp nhanh chưa xác nhận ({type(error).__name__}); kiểm tra lại.', flush=True)
+            return True
+        entry['status'], entry['response'] = 'accepted', response
+        self.journal.update(brands=sorted(checked.state.brands), daily_sum=checked.state.daily_sum,
+                            road_history=checked.state.road_history)
+        self.save()
+        opened = (limits[day+1] if day + 1 < len(limits) and limits[day+1] else 30.) - (next_deadline - self.clock.monotonic())
+        print(f'Ngày {day+2}: máy chủ đã nhận bài giải trước (timed, {opened:.1f}s sau khi ngày mở, lấy /day '
+              f'{fetched - deadline:.1f}s sau hạn ngày trước), bài máy {source}.', flush=True)
+        self.start_next(board, state, day + 1, entry, next_deadline)
+        return True
+
     def take_early(self, state, day, peer_wait):
-        """Phiên solver ngày 1 đã chạy từ cửa sổ chọn xe, nếu trạng thái máy chủ khớp; không khớp thì dừng nó."""
+        """Phiên solver đã chạy trước cho ngày này (ngày 1: từ cửa sổ chọn xe; giải trước: từ ngày hôm trước), nếu
+        trạng thái máy chủ khớp trạng thái đã dùng; không khớp thì dừng nó."""
         early, self.early = getattr(self, 'early', None), None
         if early is None:
             return None
-        session, text = early
-        if day == 0 and text == start_key(state):
+        session, text, early_day = early
+        actual = start_key(state)
+        if day == early_day and text == actual:
             session.peer_dir, session.peer_wait = self.peer_folder(), peer_wait
-            print(f'Ngày 1: dùng solver đã chạy sớm từ {time.time()-session.started:.1f} s trước.', flush=True)
+            print(f'Ngày {day+1}: dùng solver đã chạy trước từ {time.time()-session.started:.1f} s trước.', flush=True)
             return session
-        print(f'Ngày {day+1}: trạng thái khác lúc chạy sớm; bỏ phiên chạy sớm, chạy lại solver.', flush=True)
+        why = key_diff(text, actual) if day == early_day else f'phiên chạy trước là của ngày {early_day+1}'
+        print(f'Ngày {day+1}: trạng thái khác lúc chạy trước ({why}); bỏ phiên đó, chạy lại solver.', flush=True)
         try:
             session.process.kill()
             session.process.wait(timeout=5)
@@ -608,6 +787,13 @@ class MatchRunner:
         if worker is not None and worker.is_alive():
             threads = max(1, threads-self.pair_threads)  # chế độ một máy: nhường luồng cho khung cặp ngày
         session = self.take_early(state, day, peer_wait)
+        if staged and session is not None and session.process.poll() is None \
+                and session.started + session.budget - time.time() < 1.5:
+            # Phiên chạy trước sắp xong (chậm hơn dự kiến một chút lúc ngày mở): chờ nó thay vì lập bài nhanh.
+            try:
+                session.process.wait(timeout=max(0., session.until - time.time()))
+            except Exception:
+                pass
         try:
             if session is None:
                 session = CppSession(self.config, board, state, cpp_budget, self.folder/'cpp',
@@ -844,6 +1030,9 @@ def main():
                              'đề khó, vì xếp hạng theo U, D, Q rồi mới tới thời gian phản hồi')
     parser.add_argument('--cpp-no-early',action='store_true',
                         help='Không chạy sớm solver ngày 1 trong phần còn lại của cửa sổ chọn xe (mặc định có chạy)')
+    parser.add_argument('--no-pipeline',action='store_true',
+                        help='Tắt giải trước ngày sau (mặc định bật ở trận tính giờ, đề dễ: bài ngày sau lập trong ngày '
+                             'hôm trước từ trạng thái dự đoán, nộp ngay lúc ngày mở nếu trạng thái khớp)')
     parser.add_argument('--practice-selection',type=float,default=0.,
                         help='Practice hai máy: giữ cửa sổ chọn xe S giây trước ngày 1 như khi thi (30), solver ngày 1 '
                              'chạy sớm trong đó; máy B cần --practice-lead S. 0 = tắt (Practice sang ngày 1 ngay)')
@@ -883,6 +1072,7 @@ def main():
         max(1,min(14,(os.cpu_count() or 2)-2)) if args.algorithm=='tour' else 1)
     cpp={'bin':args.cpp_bin,'threads':args.cpp_threads,'margin':args.cpp_margin,'flags':args.cpp_flags.split(),'easy_seconds':args.cpp_easy_seconds,
          'early':not args.cpp_no_early,
+         'pipeline':not args.no_pipeline,
          'practice_selection':args.practice_selection,
          'single':args.single_machine,'peer_dir':args.peer_dir} if args.algorithm=='cpp' else None
     if workers < 1:

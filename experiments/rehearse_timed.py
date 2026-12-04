@@ -149,7 +149,9 @@ def main():
     parser.add_argument("--show", default="",
                         help="In các dòng log của máy A khớp biểu thức này (vd 'nhịp tim|máy B|Một máy')")
     parser.add_argument("--machine-b-runs", type=int, default=1, help="Số seed máy B chạy song song mỗi ngày")
-    parser.add_argument("--cpp-easy-seconds", type=float, default=6.0, help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 6 như client")
+    parser.add_argument("--cpp-easy-seconds", type=float, default=0.0,
+                        help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 0 (đủ ngân sách) như client")
+    parser.add_argument("--no-pipeline", action="store_true", help="Tắt giải trước ngày sau (như client --no-pipeline)")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
     if args.config:
@@ -166,7 +168,7 @@ def main():
 
     def make_runner(folder):
         cpp = {"bin": args.cpp_bin, "threads": args.cpp_threads, "flags": args.cpp_flags.split(),
-               "easy_seconds": args.cpp_easy_seconds,
+               "easy_seconds": args.cpp_easy_seconds, "early": True, "pipeline": not args.no_pipeline,
                "single": args.single_machine,
                "peer_dir": "cpp" if args.machine_b_threads or args.peer_no_b else None} if args.algorithm == "cpp" else None
         return MatchRunner(server, "rehearsal", folder, algorithm=args.algorithm, mode="timed", seconds=None,
