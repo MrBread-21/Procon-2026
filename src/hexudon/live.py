@@ -88,6 +88,23 @@ def plays_easy(config, cpp_mode, flags):
     return (multi > 0 and players >= multi) or (cap >= 0 and busy * players > cap)
 
 
+def same_effect(board, predicted, actual, actions):
+    """Bài lập từ trạng thái dự đoán chạy trên trạng thái thật cho đúng kết quả trong ngày (xe, xăng, loại, suất,
+    lượt dừng): trạng thái chỉ khác ở ô đường mà bài không đi qua (thường do đội khác làm tắc), nên vẫn nộp được."""
+    if (actions is None or [(a.kind, a.pos, a.fuel) for a in predicted.agents]
+            != [(a.kind, a.pos, a.fuel) for a in actual.agents] or set(predicted.brands) != set(actual.brands)):
+        return False
+    steps = board.day_steps[actual.day]
+    a, b = simulate_day(board, predicted, actions, steps), simulate_day(board, actual, actions, steps)
+    if not (a.valid and b.valid):
+        return False
+    return ([(x.pos, x.fuel) for x in a.state.agents] == [(x.pos, x.fuel) for x in b.state.agents]
+            and a.state.brands == b.state.brands
+            and a.state.daily_sum - predicted.daily_sum == b.state.daily_sum - actual.daily_sum
+            and a.state.portions - predicted.portions == b.state.portions - actual.portions
+            and a.state.road_history[-1:] == b.state.road_history[-1:])
+
+
 def predict_next(board, config, state, actions, day):
     """Trạng thái đầu ngày sau nếu máy chủ áp dụng `actions`. Đường tính như máy chủ: lượt dừng hai ngày gần nhất chia
     cho players của đề; chỉ biết lượt của đội mình nên coi đội khác không làm tắc (trận nhiều đội: đường gần như luôn
@@ -703,9 +720,9 @@ class MatchRunner:
         fetched = self.clock.monotonic()
         try:
             state = authoritative_state(board, raw, {}, self.journal)
-            if start_key(state) != text:
-                return False
             actions, source, _ = session.best()
+            if start_key(state) != text and not same_effect(board, session.state, state, actions):
+                return False
             steps = board.day_steps[day+1]
             checked = simulate_day(board, state, actions, steps) if actions is not None else None
             if checked is None or not checked.valid:
@@ -754,6 +771,15 @@ class MatchRunner:
             print(f'Ngày {day+1}: dùng solver đã chạy trước từ {time.time()-session.started:.1f} s trước.', flush=True)
             return session
         why = key_diff(text, actual) if day == early_day else f'phiên chạy trước là của ngày {early_day+1}'
+        if day == early_day and session.process.poll() is not None:
+            try:
+                actions = session.best()[0]
+            except Exception:
+                actions = None
+            if same_effect(session.board, session.state, state, actions):
+                print(f'Ngày {day+1}: trạng thái khác dự đoán ({why}) nhưng bài giải trước chạy ra đúng kết quả; '
+                      'dùng bài đó.', flush=True)
+                return session
         print(f'Ngày {day+1}: trạng thái khác lúc chạy trước ({why}); bỏ phiên đó, chạy lại solver.', flush=True)
         try:
             session.process.kill()
