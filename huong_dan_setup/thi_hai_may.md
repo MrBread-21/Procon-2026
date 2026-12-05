@@ -166,6 +166,7 @@ python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer
 ```
 
 - ID trận và mã đội lấy từ `.env` (`HEXUDON_GAME_ID`, `HEXUDON_TEAM_ID`). Gõ ID ngay sau `play_match.py` hoặc `machine_b` thì dùng ID đó.
+- Thử lệnh thi trên Mock: điền ID câu Mock vào `HEXUDON_GAME_ID`, thêm `--wait-open` vào lệnh máy A rồi bật cả hai máy lúc nào cũng được. Máy A tự chờ vòng mới của câu đó mở chọn xe rồi vào (mỗi câu mở 10 phút một lần), máy B tự chờ máy A. Thi thật không dùng `--wait-open`: bật sớm thì client tự chờ trận mở, vào muộn vẫn chơi tiếp.
 - Thư mục làm việc của máy A là `results\live\<ID_TRAN>_<ID_DOI>\cpp\`; máy B ghi đúng vào thư mục này và tự chờ tới khi thư mục xuất hiện.
 - Bị ngắt giữa chừng thì chạy lại **đúng lệnh cũ**: máy A tiếp tục từ checkpoint, máy B bỏ qua các ngày đã qua.
 - Chắc chắn không có máy B: ở máy A thay `--peer-dir` bằng `--single-machine`.

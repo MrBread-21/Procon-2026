@@ -298,7 +298,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
     binary = binary_for(config, args.bin)
     flags = (args.flags.split() if args.flags else list(DEFAULT_FLAGS)) + ["--seed", str(args.seed)]
     day, idle = 0, time.monotonic()
-    server_day, asked_day = None, -1e9
+    server_day, asked_day, seen_any = None, -1e9, False
     while day < days and not STOP.is_set():
         # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua. Chỉ nhảy tới ngày máy chủ đang chạy (giải trước đi
         # trước 1 ngày): Mock dùng lại cùng ID nên thư mục có thể còn state_10.txt của vòng cũ.
@@ -315,7 +315,8 @@ def portfolio_loop(api, args, config, dest, folder, busy):
                 continue
         path = dest / f"state_{day + 1:02d}.txt"
         if not path.exists():
-            if time.monotonic() - idle > 120:
+            # chưa có ngày nào của lượt này (máy A đang chờ vòng mới mở): "finished" là của vòng cũ, chờ tiếp
+            if seen_any and time.monotonic() - idle > 120:
                 idle = time.monotonic()
                 try:
                     if api.request("GET", "/api/game/state", game_id=args.game_id, timeout=10).get("status") in (
@@ -327,6 +328,7 @@ def portfolio_loop(api, args, config, dest, folder, busy):
             time.sleep(0.2)
             continue
         idle = seen = time.monotonic()  # máy B hỏi file mỗi 0,2 s: lúc thấy file ≈ lúc máy A bắt đầu C++
+        seen_any = True
         text = path.read_bytes()
         # warm.txt của máy A lúc này là của ngày hôm qua (solver A đã thoát trước khi ghi state ngày mới; solver hôm
         # nay chỉ ghi lại lúc xong): chép giữ để mọi run của B thử khi hôm qua nộp bài máy A.

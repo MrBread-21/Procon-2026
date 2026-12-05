@@ -205,7 +205,7 @@ class MatchRunner:
     def __init__(self, api, game_id, folder, algorithm='greedy', mode='auto',
                  seconds=20., reserve=4., selection_seconds=8., roles='auto', kinds=None,
                  poll=1., dry_run=False, inspect=False, max_days=None, clock=time,
-                 predictor=predict, team_id=None, resubmit=True, workers=1, seed=0,
+                 predictor=predict, team_id=None, resubmit=True, workers=1, seed=0, wait_open=False,
                  parallel_objective="lookahead", cpp=None):
         self.api, self.game_id, self.folder = api, game_id, Path(folder)
         self.team_id = str(team_id or api.team_id or '')
@@ -222,6 +222,7 @@ class MatchRunner:
         self.seed, self.parallel_objective = seed, parallel_objective
         # cpp: {'bin', 'threads', 'flags'} cho --algorithm cpp (solver C++ chạy song song với bài nộp nhanh).
         self.cpp = cpp or {}
+        self.wait_open, self._wait_said = wait_open, False
         self.folder.mkdir(parents=True, exist_ok=True)
         self.checkpoint = self.folder/('preview_checkpoint.json' if dry_run else 'checkpoint.json')
         if self.checkpoint.exists():
@@ -425,6 +426,32 @@ class MatchRunner:
                 # sớm trong đó như trận tính giờ.
                 self.start_early(board, kinds, started + self.cpp['practice_selection'], remote, practice=True)
 
+    def wait_for_round(self, status, day, own):
+        """--wait-open (Mock, thử lệnh thi): bật lệnh lúc nào cũng được. Lượt mới mà câu đang chạy vòng của người khác
+        hoặc vòng cũ đã xong thì chờ tới khi vòng mới mở chọn xe, không vào trễ hay in kết quả cũ rồi thoát. Checkpoint
+        của vòng trước cùng ID (ngày lùi lại, hoặc đã có bài mà câu lại về chọn xe) thì bỏ. Đang chơi dở vòng của mình
+        (đã chọn xe, có checkpoint) thì chơi tiếp như thường. Trả True nếu còn phải chờ."""
+        stale = (('last_seen_day' in self.journal and day < self.journal['last_seen_day'])
+                 or (status == 'selecting_agents' and not own.get('types_selected') and bool(self.journal['submitted'])))
+        if stale:
+            self.journal = {'submitted': {}, 'identity': self.journal.get('identity')}
+            clear_solver_files(self.folder)
+            self.save()
+            print('Bỏ checkpoint của vòng trước, chờ vòng mới.', flush=True)
+        fresh = not self.journal['submitted'] and 'types' not in self.journal
+        # máy chủ ghi types_selected cho cả đội lỡ chọn xe (kèm missed_selection): chỉ tính là vòng của mình khi đã tự chọn
+        ours = (status not in ('finished', 'ended', 'completed') and own.get('types_selected')
+                and not own.get('missed_selection'))
+        if fresh and status != 'selecting_agents' and not ours:
+            if not self._wait_said:
+                print(f'Chờ vòng mới mở chọn xe (câu đang {status}, ngày {day}).', flush=True)
+                self._wait_said = True
+            return True
+        if self._wait_said:
+            print('Vòng mới đã mở chọn xe, vào trận.', flush=True)
+            self._wait_said = False
+        return False
+
     def run(self):
         config, board, completed, last_notice = None, None, 0, None
         while True:
@@ -436,6 +463,9 @@ class MatchRunner:
             # Chỉ lưu thông tin đội mình, không lưu bài nộp hay trạng thái riêng của đội khác.
             write_json(self.folder/'server_state.json', {k:v for k,v in remote.items() if k!='teams'} | {'team': own})
             status, day = remote['status'], remote.get('day', 0)
+            if self.wait_open and self.wait_for_round(status, day, own):
+                self.clock.sleep(1.)
+                continue
             notice = status, day
             if notice != last_notice:
                 print(f'Trạng thái: {status}; ngày API: {day}.', flush=True)
@@ -1155,6 +1185,8 @@ def main():
     parser.add_argument('--env',default=str(ROOT/'.env'))
     parser.add_argument('--base-url',default='https://hexudon.hairbui76.id.vn')
     parser.add_argument('--run-dir',help='Thư mục mới nếu đã reset trận trên website')
+    parser.add_argument('--wait-open',action='store_true',
+                        help='Mock/thử lệnh thi: chờ vòng mới mở chọn xe rồi mới vào (bật lệnh lúc nào cũng được)')
     parser.add_argument('--poll',type=float,default=1.)
     parser.add_argument('--workers',type=int,
                         help='Số tiến trình chạy seed song song cho tour; mặc định số nhân CPU trừ 2')
@@ -1210,6 +1242,7 @@ def main():
         poll=args.poll,dry_run=args.dry_run,inspect=args.inspect,max_days=args.max_days,team_id=team,
         predictor=partial(predict,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective),
         resubmit=not args.no_resubmit,workers=workers,seed=args.seed,parallel_objective=args.parallel_objective,
+        wait_open=args.wait_open,
         cpp=cpp)
     try:
         with run_lock(folder):
