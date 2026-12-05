@@ -1,3 +1,5 @@
 # File build và file tạm của solver
 *.exe
 *.tmp
+pgo_tmp/
+*.gcda

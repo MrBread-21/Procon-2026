@@ -498,6 +498,7 @@ static double terminalVal(const Ctx& C, const DayStart& e, const Tables& tb) {
 }
 
 static atomic<long long> g_iters(0);
+static atomic<long long> g_itersTotal(0);  // tổng vòng SA cả lần gọi (in ở dòng cuối của chế độ day, để đo tốc độ)
 // hạn chót cứng toàn chương trình (pick): trận đang mô phỏng dừng ở đầu ngày kế tiếp khi quá hạn
 static chrono::steady_clock::time_point g_deadline;
 static bool g_hasDeadline = false;
@@ -798,6 +799,7 @@ struct Search {
         plan = best;
         evalAll();
         g_iters += it;
+        g_itersTotal += it;
     }
 };
 
@@ -2087,8 +2089,8 @@ int main(int argc, char** argv) {
         if (!so.ok) { fprintf(stderr, "day %d: plan invalid: %s\n", d + 1, so.err.c_str()); return 4; }
         saveWarm(warmFile, d, chosen, cm);
         writeOut(chosen);
-        fprintf(stderr, "day %d: brands %d servings %d, total %.0f ms\n", d + 1, so.brandMask.count(), so.servings,
-                chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count());
+        fprintf(stderr, "day %d: brands %d servings %d, total %.0f ms, %lldk it\n", d + 1, so.brandMask.count(), so.servings,
+                chrono::duration<double, milli>(chrono::steady_clock::now() - progT0).count(), (long long)g_itersTotal / 1000);
         printf("ok %d %d\n", so.brandMask.count(), so.servings);
         return 0;
     }
