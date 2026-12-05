@@ -43,13 +43,13 @@ python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode practice --cpp-threa
 python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
-**Mock contest và thi chính thức** (cùng lệnh)
+**Thi chính thức** (điền `HEXUDON_GAME_ID` và `HEXUDON_TEAM_ID` trong `.env` của cả hai máy; Mock thì gõ thêm ID sau `play_match.py` và `machine_b`)
 
 ```powershell
-# máy B (chạy trước, ngay khi có ID trận)
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --threads 16
+# máy B
+python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
 # máy A
-python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
+python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
 
 Ghi chú:
@@ -151,20 +151,21 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 ```powershell
 # Windows
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
 ```
 
 ```bash
 # Linux
-PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b ID_TRAN --dest /mnt/live/<ID_TRAN>_<ID_DOI>/cpp --portfolio
+PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b --share /mnt/live --portfolio
 ```
 
 **Máy A** (chỉ một client nộp bài cho mỗi đội/trận):
 
 ```powershell
-python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
+python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
 
+- ID trận và mã đội lấy từ `.env` (`HEXUDON_GAME_ID`, `HEXUDON_TEAM_ID`). Gõ ID ngay sau `play_match.py` hoặc `machine_b` thì dùng ID đó.
 - Thư mục làm việc của máy A là `results\live\<ID_TRAN>_<ID_DOI>\cpp\`; máy B ghi đúng vào thư mục này và tự chờ tới khi thư mục xuất hiện.
 - Bị ngắt giữa chừng thì chạy lại **đúng lệnh cũ**: máy A tiếp tục từ checkpoint, máy B bỏ qua các ngày đã qua.
 - Chắc chắn không có máy B: ở máy A thay `--peer-dir` bằng `--single-machine`.

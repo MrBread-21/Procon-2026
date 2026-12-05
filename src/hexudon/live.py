@@ -12,7 +12,7 @@ import re
 import time
 from urllib.error import URLError
 
-from .live_api import APIError, GAME_ID, LiveAPI, resolve_game_id
+from .live_api import APIError, GAME_ID, LiveAPI, env_values, resolve_game_id
 from .live_storage import cleanup_run, run_lock, write_json
 from .model import Agent, Board, State
 from .planner import plan_day
@@ -1161,7 +1161,8 @@ def main():
     parser.add_argument('--preflight',action='store_true',
                         help='Kiểm tra trước trận (token, kết nối, config, CPU, planner); chỉ gửi GET, không nộp bài')
     args=parser.parse_args()
-    game_id=args.game_id or args.id_option or input('ID trận đấu: ').strip()
+    env=env_values(args.env)
+    game_id=args.game_id or args.id_option or env.get('HEXUDON_GAME_ID') or input('ID trận đấu: ').strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]+(?::[0-9]+)?',game_id):
         parser.error('ID trận không hợp lệ; chỉ nhập ID, không nhập toàn bộ URL.')
     workers=args.workers if args.workers is not None else (
@@ -1192,7 +1193,7 @@ def main():
         if resolved!=game_id:
             print(f'Câu {game_id} có game_id {resolved}',flush=True)
         game_id=resolved
-    team=str(args.team or api.team_id or '')
+    team=str(args.team or env.get('HEXUDON_TEAM_ID') or api.team_id or '')
     if ':' in game_id and game_id.rsplit(':',1)[1]!=team:
         parser.error('Hậu tố ID Practice không khớp ID đội trong token/--team.')
     folder=Path(args.run_dir) if args.run_dir else ROOT/'results/live'/f"{game_id.split(':')[0]}_{team}"

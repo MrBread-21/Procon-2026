@@ -16,14 +16,22 @@ class APIError(ValueError):
         super().__init__(f'API HTTP {status}: {detail}')
 
 
+def env_values(env_file):
+    """Các dòng KEY=VALUE của .env (HEXUDON_TOKEN, HEXUDON_GAME_ID, HEXUDON_TEAM_ID); giá trị rỗng coi như không có."""
+    values = {}
+    if Path(env_file).exists():
+        for line in Path(env_file).read_text(encoding='utf-8-sig').splitlines():
+            if '=' in line and not line.lstrip().startswith('#'):
+                key, value = line.split('=', 1)
+                value = value.strip().strip('"').strip("'")
+                if value:
+                    values[key.strip()] = value
+    return values
+
+
 class LiveAPI:
     def __init__(self, env_file, base_url='https://hexudon.hairbui76.id.vn', timeout=15):
-        values = {}
-        if Path(env_file).exists():
-            for line in Path(env_file).read_text(encoding='utf-8-sig').splitlines():
-                if '=' in line and not line.lstrip().startswith('#'):
-                    key, value = line.split('=', 1)
-                    values[key.strip()] = value.strip().strip('"').strip("'")
+        values = env_values(env_file)
         self.token = os.environ.get('HEXUDON_TOKEN') or values.get('HEXUDON_TOKEN')
         if not self.token:
             raise ValueError('Cần HEXUDON_TOKEN trong .env hoặc biến môi trường.')

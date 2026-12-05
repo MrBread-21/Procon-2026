@@ -123,10 +123,10 @@ Mở PowerShell ở `C:\BTL_TTUD` **trước khi trận mở chọn xe**:
 ```powershell
 cd C:\BTL_TTUD
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b <ID_TRAN> --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
 ```
 
-- `<ID_TRAN>` là game_id mà máy A dùng. `<ID_DOI>` là số đội trong token. Thư mục này trùng với thư mục `results\live\<ID_TRAN>_<ID_DOI>\cpp` mà máy A tạo; máy B tự chờ tới khi thư mục xuất hiện.
+- ID trận và mã đội lấy từ `.env` của máy B (`HEXUDON_GAME_ID`, `HEXUDON_TEAM_ID`, giống máy A). Máy B ghi vào `\\192.168.50.1\live\<ID trận>_<mã đội>\cpp`, trùng thư mục máy A tạo, và tự chờ tới khi thư mục xuất hiện.
 - `--threads 16`: dùng hết 16 luồng. Mặc định máy B chạy 3 seed song song, mỗi seed 5 luồng.
 - Mỗi ngày log in một dòng `Portfolio ngày N: ...`. Dòng bắt đầu bằng `!!!` là lỗi cần báo ngay, ví dụ không ghi được sang máy A.
 - Dừng: `Ctrl+C`. Nếu máy B bị tắt giữa trận, chạy lại **đúng lệnh trên**: máy B tự bỏ qua các ngày đã qua và tiếp tục.
@@ -134,7 +134,7 @@ python -X utf8 -m hexudon.machine_b <ID_TRAN> --dest "\\192.168.50.1\live\<ID_TR
 Máy A chạy (để đối chiếu):
 
 ```powershell
-python -X utf8 play_match.py <ID_TRAN> --algorithm cpp --cpp-threads 7 --peer-dir
+python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
 
 ## 8. Tập dượt bằng Practice

@@ -31,7 +31,7 @@ import time
 
 from .cpp_bridge import (DEFAULT_FLAGS, PEER_BEAT, PIPE_MARK, ROOT, binary_for, pair_env, pair_files, pair_name, peer_name,
                          peer_warm_name, saved_mode, short_pairs, state_digest, write_problem)
-from .live_api import LiveAPI
+from .live_api import LiveAPI, env_values
 
 
 EASY_SLACK = 1.2  # giây chừa trên đề dễ: máy B ghi xong bài trước khi C++ máy A xong (~easy_seconds)
@@ -383,8 +383,9 @@ def portfolio_loop(api, args, config, dest, folder, busy):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("game_id")
-    parser.add_argument("--dest", required=True, help="Thư mục cpp của máy A (đường dẫn mạng hoặc ổ chia sẻ)")
+    parser.add_argument("game_id", nargs="?", help="ID trận; bỏ trống thì lấy HEXUDON_GAME_ID trong .env")
+    parser.add_argument("--dest", help="Thư mục cpp của máy A (đường dẫn mạng hoặc ổ chia sẻ)")
+    parser.add_argument("--share", help="Thư mục chia sẻ results/live của máy A; thay cho --dest, tự thêm <ID trận>_<mã đội>/cpp")
     parser.add_argument("--env", default=str(ROOT / ".env"))
     parser.add_argument("--base-url", default="https://hexudon.hairbui76.id.vn")
     parser.add_argument("--bin", default=str(ROOT / "cpp" / "hexudon.exe"))
@@ -423,11 +424,22 @@ def main():
     parser.add_argument("--pair-min-seconds", type=float, default=60.0,
                         help="Cặp ngày ngắn còn ít hơn chừng này giây tới hạn chót thì bỏ, không tính khung")
     args = parser.parse_args()
+    env = env_values(args.env)
+    args.game_id = args.game_id or env.get("HEXUDON_GAME_ID")
+    if not args.game_id:
+        parser.error("Cần ID trận (tham số hoặc HEXUDON_GAME_ID trong .env).")
+    api = LiveAPI(args.env, args.base_url)
+    if not args.dest:
+        if not args.share:
+            parser.error("Cần --share (thư mục chia sẻ của máy A) hoặc --dest.")
+        team = env.get("HEXUDON_TEAM_ID") or api.team_id
+        args.dest = str(Path(args.share) / f"{args.game_id.split(':')[0]}_{team}" / "cpp")
+        print(f"Máy B ghi vào {args.dest}", flush=True)
     if args.portfolio_threads is None:
         args.portfolio_threads = max(2, args.threads // 3)
     if args.portfolio_runs is None:
         args.portfolio_runs = min(4, max(1, args.threads // 5))
-    run(LiveAPI(args.env, args.base_url), args)
+    run(api, args)
 
 
 def run(api, args):

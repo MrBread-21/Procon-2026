@@ -32,7 +32,8 @@ bash cpp/build.sh
 
 ### Cả hai
 
-- Tạo file `.env` trong `BTL_TTUD`, đúng một dòng `HEXUDON_TOKEN=<token>`. Không commit, không gửi qua nhóm chat. Token hết hạn thì lấy lại (lỗi `API HTTP 401`).
+- Tạo file `.env` trong `BTL_TTUD` với dòng `HEXUDON_TOKEN=<token>`. Không commit, không gửi qua nhóm chat. Token hết hạn thì lấy lại (lỗi `API HTTP 401`).
+- Ngày thi: thêm vào `.env` của **cả hai máy** hai dòng `HEXUDON_GAME_ID=<ID trận>` và `HEXUDON_TEAM_ID=<mã đội>`, rồi chạy lệnh thi không cần gõ ID.
 - Mỗi máy tự build, không chép file `.exe` từ máy khác.
 - Cập nhật code: `git pull` rồi `bash cpp/build.sh` lại.
 - Kiểm tra trước khi chạy (chỉ gửi GET, không nộp):
@@ -54,7 +55,7 @@ python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp
 **Mock và thi chính thức:**
 
 ```powershell
-python -X utf8 play_match.py ID --algorithm cpp --mode timed --cpp-threads 7 --single-machine
+python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --single-machine
 ```
 
 ## 3. Chạy hai máy
@@ -86,19 +87,19 @@ python -X utf8 -m hexudon.machine_b <game_id> --dest "\\192.168.50.1\live\tap_Q1
 PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b <game_id> --dest /mnt/live/tap_Q1/cpp --portfolio --practice --practice-pairs
 ```
 
-**Mock và thi chính thức** (`ID_DOI` là số đội trong token):
+**Thi chính thức** (ID trận và mã đội lấy từ `.env`; thử trên Mock thì gõ thêm ID ngay sau `play_match.py` và `machine_b`):
 
 ```powershell
 # máy A
-python -X utf8 play_match.py ID --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
+python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 # máy B Windows
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b ID --dest "\\192.168.50.1\live\ID_ID_DOI\cpp" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
 ```
 
 ```bash
 # máy B Linux
-PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b ID --dest /mnt/live/ID_ID_DOI/cpp --portfolio
+PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b --share /mnt/live --portfolio
 ```
 
 ## 4. Treo máy chạy liên tục
