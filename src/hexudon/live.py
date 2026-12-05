@@ -13,7 +13,7 @@ import time
 from urllib.error import URLError
 
 from .live_api import APIError, GAME_ID, LiveAPI, env_values, resolve_game_id
-from .live_storage import cleanup_run, run_lock, write_json
+from .live_storage import cleanup_run, clear_solver_files, run_lock, write_json
 from .model import Agent, Board, State
 from .planner import plan_day
 from .simulator import simulate_day
@@ -224,7 +224,13 @@ class MatchRunner:
         self.cpp = cpp or {}
         self.folder.mkdir(parents=True, exist_ok=True)
         self.checkpoint = self.folder/('preview_checkpoint.json' if dry_run else 'checkpoint.json')
-        self.journal = json.loads(self.checkpoint.read_text(encoding='utf-8')) if self.checkpoint.exists() else {'submitted': {}}
+        if self.checkpoint.exists():
+            self.journal = json.loads(self.checkpoint.read_text(encoding='utf-8'))
+        else:
+            # lượt mới: file solver của lượt cũ cùng ID (Mock) làm máy B nhảy sai ngày và nạp cache sai đội hình
+            self.journal = {'submitted': {}}
+            if not dry_run and not inspect:
+                clear_solver_files(self.folder)
         identity = [game_id.split(':')[0], self.team_id]
         if self.journal.get('identity', identity) != identity:
             raise ValueError('Thư mục checkpoint thuộc trận hoặc đội khác.')

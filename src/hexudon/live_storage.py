@@ -8,8 +8,22 @@ import re
 import time
 
 
+def clear_solver_files(folder, keep=('machine_b.alive',)):
+    """Xóa file solver/máy B của lượt trước trong <folder>/cpp (trạng thái, bài, cache, khung). Mock dùng lại cùng ID cho
+    mọi vòng nên thư mục mặc định còn state_10.txt của vòng cũ thì máy B tưởng trận đã tới ngày 10. Giữ nhịp tim máy B."""
+    cpp = Path(folder) / 'cpp'
+    if not cpp.is_dir():
+        return
+    for path in cpp.iterdir():
+        if path.is_file() and path.name not in keep:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def cleanup_run(folder):
-    """Chỉ xóa các tệp do runner tạo, giữ nguyên dữ liệu khác trong thư mục."""
+    """Chỉ xóa các tệp do runner tạo (kể cả thư mục cpp của solver), giữ nguyên dữ liệu khác trong thư mục."""
     folder = Path(folder)
     names = {'checkpoint.json', 'preview_checkpoint.json', 'config.json',
              'server_state.json', 'result.json', 'types.json', 'runner.lock'}
@@ -17,6 +31,10 @@ def cleanup_run(folder):
         if path.is_file() and (path.name in names or
                 re.fullmatch(r'day_\d+_(state\.json|output\.txt)', path.name)):
             path.unlink()
+    clear_solver_files(folder, keep=())
+    cpp = folder / 'cpp'
+    if cpp.is_dir() and not any(cpp.iterdir()):
+        cpp.rmdir()
     if not any(folder.iterdir()):
         folder.rmdir()
 

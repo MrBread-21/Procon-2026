@@ -298,12 +298,21 @@ def portfolio_loop(api, args, config, dest, folder, busy):
     binary = binary_for(config, args.bin)
     flags = (args.flags.split() if args.flags else list(DEFAULT_FLAGS)) + ["--seed", str(args.seed)]
     day, idle = 0, time.monotonic()
+    server_day, asked_day = None, -1e9
     while day < days and not STOP.is_set():
-        # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua
+        # đến muộn (đã có trạng thái ngày sau): bỏ các ngày đã qua. Chỉ nhảy tới ngày máy chủ đang chạy (giải trước đi
+        # trước 1 ngày): Mock dùng lại cùng ID nên thư mục có thể còn state_10.txt của vòng cũ.
         later = next((d for d in range(days - 1, day, -1) if (dest / f"state_{d + 1:02d}.txt").exists()), None)
         if later is not None:
-            day = later
-            continue
+            if time.monotonic() - asked_day > 10:
+                asked_day = time.monotonic()
+                try:
+                    server_day = api.request("GET", "/api/game/state", game_id=args.game_id, timeout=5).get("day")
+                except Exception:
+                    server_day = None
+            if not isinstance(server_day, int) or later <= max(server_day, 0) + 1:
+                day = later
+                continue
         path = dest / f"state_{day + 1:02d}.txt"
         if not path.exists():
             if time.monotonic() - idle > 120:
