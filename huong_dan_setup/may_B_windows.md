@@ -90,6 +90,14 @@ del \\192.168.50.1\live\b_test.txt
 
 Ghi và xoá được file thử là xong.
 
+Để khởi động lại máy không phải đăng nhập lại, lưu mật khẩu một lần (cửa sổ PowerShell thường, không phải Admin):
+
+```powershell
+cmdkey /add:192.168.50.1 /user:<TENMAYA>	eamb /pass:<mật khẩu teamb>
+```
+
+Vòng lặp máy B (`practice_loop_b.py`) báo `Không đọc được ...` mỗi 30 s nếu chưa đăng nhập được thư mục chia sẻ.
+
 ## 6. Chuẩn bị máy
 
 - Cắm sạc. Chọn chế độ nguồn **Best performance / High performance**.

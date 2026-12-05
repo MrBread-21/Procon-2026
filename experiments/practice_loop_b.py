@@ -24,18 +24,23 @@ def main():
     args = parser.parse_args()
     share = Path(args.share)
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-    last = None
-    try:
-        last = (share / "loop_cur.txt").read_text(encoding="utf-8").split()[0]
-        print(f"Bỏ qua lượt cũ {last}, chờ lượt mới của máy A", flush=True)
-    except (OSError, IndexError):
-        print("Chờ máy A mở lượt đầu", flush=True)
+    # Vào luôn lượt máy A đang chơi (máy nào chạy trước cũng được): lượt đã xong thì machine_b tự thôi, lượt mới của
+    # máy A thì dừng nó để sang lượt mới.
+    last, warned = None, 0.0
+    print(f"Chờ máy A ({share / 'loop_cur.txt'})", flush=True)
     while True:
         try:
             fields = (share / "loop_cur.txt").read_text(encoding="utf-8").split()
             tag, gid = fields[:2]
             timed = fields[2:3] == ["timed"]
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            time.sleep(2)
+            continue
+        except (OSError, ValueError) as error:
+            if isinstance(error, OSError) and time.time() - warned > 30:
+                # thường là chưa đăng nhập thư mục chia sẻ (WinError 1326/53): chạy cmdkey hoặc net use ở máy B
+                print(f"Không đọc được {share}: {error}", flush=True)
+                warned = time.time()
             time.sleep(2)
             continue
         if tag == last:
