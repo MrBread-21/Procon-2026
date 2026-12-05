@@ -1,8 +1,10 @@
 """Practice: chơi liên tục từng câu một máy, chơi xong reset ngay để không lộ điểm.
 
     python -X utf8 experiments/practice_loop.py [--match 28] [--questions Q1 Q3 ...] [--rounds N] [--threads 7]
+        [--types Q1=0,0,0,0,1 ...]
 
 - Mỗi lượt chọn câu chơi ít lần nhất, chạy `play_match.py --algorithm cpp --mode practice --single-machine`.
+- `--types CÂU=K0,K1,...`: cố định đội hình xe cho câu đó (1 = xe tiếp tế) thay vì để bộ chọn xe tự chọn.
 - Câu đang `in_progress` thì bỏ qua (có thể người khác đang chơi); câu `finished` thì reset trước khi chơi.
 - Chơi xong đọc điểm trong log client, ghi results/practice_rounds/diem.txt, rồi reset câu đó.
   Reset lỗi (mạng) thì thử lại tới khi được; không reset được thì dừng hẳn để không chơi tiếp khi điểm đang hiện.
@@ -65,6 +67,8 @@ def main():
     parser.add_argument("--questions", nargs="*", help="Chỉ chơi các câu này (mặc định mọi câu)")
     parser.add_argument("--rounds", type=int, default=0, help="Số lượt rồi dừng (0 = chạy mãi)")
     parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--types", nargs="*", default=[], metavar="CÂU=K0,K1,...",
+                        help="Cố định đội hình cho từng câu thay vì để bộ chọn xe tự chọn, vd Q1=0,0,0,0,1 (1 = xe tiếp tế)")
     parser.add_argument("--peer", action="store_true",
                         help="Hai máy: máy B chạy experiments/practice_loop_b.py trỏ vào thư mục chia sẻ results/live")
     args = parser.parse_args()
@@ -75,6 +79,12 @@ def main():
     questions = {q["name"]: q["id"] for q in match["questions"]
                  if not args.questions or q["name"] in args.questions}
     played = {name: 0 for name in questions}
+    fixed = {}
+    for item in args.types:
+        name, _, kinds = item.partition("=")
+        fixed[name] = [k.strip() for k in kinds.split(",") if k.strip()]
+        if name not in questions or not fixed[name] or set(fixed[name]) - {"0", "1"}:
+            raise SystemExit(f"--types sai: {item}")
     OUT.mkdir(parents=True, exist_ok=True)
     log = (OUT / "diem.txt").open("a", encoding="utf-8")
 
@@ -83,7 +93,8 @@ def main():
         log.write(text + "\n")
         log.flush()
 
-    say(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu, trận {args.match}, câu {list(questions)}, {args.threads} luồng")
+    say(f"== {datetime.now():%d/%m %H:%M:%S} bắt đầu, trận {args.match}, câu {list(questions)}, {args.threads} luồng"
+        + (f", đội hình cố định {fixed}" if fixed else ""))
     rounds = 0
     while not args.rounds or rounds < args.rounds:
         name = min(played, key=played.get)
@@ -117,6 +128,7 @@ def main():
             subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "play_match.py"), gid, "--algorithm", "cpp",
                             "--mode", "practice", "--cpp-threads", str(args.threads), *mode,
                             "--practice-selection", "30",
+                            *(["--types", *fixed[name]] if name in fixed else []),
                             "--run-dir", str(run_dir)],
                            cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
         played[name] += 1

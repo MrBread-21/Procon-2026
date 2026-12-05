@@ -33,7 +33,7 @@ Trên Windows cũng bắt buộc có `-Wa,-muse-unaligned-vector-move` (đã có
 Cờ dùng khi thi nằm trong `DEFAULT_FLAGS` của `src/hexudon/cpp_bridge.py`:
 
 ```
---auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --multi-easy 5 --hard-busy-max 3 --chain 1
+--auto 2 --rbeam 3 --rcands 4 --rdepth 2 --rkeep 2 --multi-easy 5 --hard-busy-max 3 --chain 1 --reserve-frac 0.92
 ```
 
 ### File trạng thái của `day`
@@ -76,6 +76,7 @@ Cấu hình khó gồm đặt trước đường cho ngày ngắn (`--reserve 1`
 - `--auto 2`: chỉ dùng cấu hình khó khi D bị đe doạ, tức là số bước cần để phủ mọi loại (chia cho số xe tuần tra) lớn hơn `--cover-frac` (0,75) lần số bước của ngày ít bước nhất, hoặc busy × players ≤ `--hard-busy` (2). Quyết định được lưu trong `<cache>.mode` để các lần gọi sau không tính lại.
 - `--multi-easy N`: trận có từ N đội trở lên thì đề khó vẫn chơi dễ. Khi nhiều đội, lượt đi của mình chỉ chiếm khoảng 1/N lưu lượng, nên đặt trước đường không giữ được D mà vẫn làm giảm Q.
 - `--hard-busy-max K`: đề khó mà busy × players > K thì chơi dễ, vì khi ngưỡng đông cao thì rất ít ô thật sự bị đông.
+- `--reserve-frac F`: ở cấu hình khó, ngày có ít hơn F lần số bước trung bình được coi là ngày ngắn (đặt trước đường, hai ngày trước tránh đường đó, nhìn trước 3 ngày). Mặc định dùng `--short-frac` (0,85). Cấu hình thi đặt 0,92: Practice Q1 có ngày 5 dài 79 bước (0,90 lần trung bình) trước đây không được giữ đường nên mất loại ở khoảng nửa số lượt; với 0,92 ngày 5 đủ 32 loại ở 10/10 lượt thử, D trung bình 314,5 lên 315,0, Q giảm khoảng 10. Cấu hình dễ không dùng cờ này.
 
 Với `--multi-easy` và `--hard-busy-max`, `prep` vẫn báo "hard" nên client vẫn cho solver đủ thời gian của ngày.
 

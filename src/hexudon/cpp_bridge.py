@@ -31,8 +31,10 @@ DEFAULT_BIN = ROOT / "cpp" / "hexudon.exe"
 # --multi-easy 5: trận từ 5 đội trở lên thì đề HARD chơi dễ (nhiều đội thì đặt trước đường tốn Q mà không giữ thêm D).
 # --hard-busy-max 3: đề HARD theo cover mà busy × players > 3 (đường gần như không tắc) thì chơi dễ.
 # --chain 1: giữ cả chuỗi kế hoạch của nút beam tốt nhất qua các ngày (hai máy cần dùng chung warm, xem CppSession).
+# --reserve-frac 0.92: đề HARD coi ngày < 92% số bước trung bình là ngày ngắn (đặt trước đường, nhìn trước sâu hơn);
+# Practice Q1 ngày 5 (79 bước) đủ 32 loại 6/6 lượt thay vì 2/6. Đề dễ (thi nhiều đội) không bị ảnh hưởng.
 DEFAULT_FLAGS = ("--auto", "2", "--rbeam", "3", "--rcands", "4", "--rdepth", "2", "--rkeep", "2",
-                 "--multi-easy", "5", "--hard-busy-max", "3", "--chain", "1")
+                 "--multi-easy", "5", "--hard-busy-max", "3", "--chain", "1", "--reserve-frac", "0.92")
 SKIP = ("kinds", "score", "day", "best", "stay", "look", "state")
 
 

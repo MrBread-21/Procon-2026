@@ -881,7 +881,10 @@ struct MatchResult {
         return Q > o.Q;
     }
 };
-struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; long coverIters = 500000; int coverRestarts = 8; int hardBusy = 2; };
+struct RunOpt { double dayMs = 2000; int threads = 1; int horizon = 2; uint64_t seed = 1; bool verbose = false; bool predTraffic = false; int outer = 3; int stopAfter = 0; int beam = 1; int cands = 3; bool contest = false; double margin = 5; int rbeam = 1; int rcands = 6; int rdepth = 2; int rkeep = 2; double p1 = 0.45; bool reuse = true; bool terrSeed = true; double terrMs = 1500; int rdepthShort = 3; bool reserve = false; int banPen = 6; int banPenFar = 3; double fuelBefore = 0.05; string pairFile; Weights w; int autoMode = 0; string cacheFile; double coverFrac = 0.75; double coverMs = 400; long coverIters = 500000; int coverRestarts = 8; int hardBusy = 2;
+               double reserveFrac = 0; };  // reserveFrac > 0: ngưỡng ngày ngắn riêng cho đề HARD (đặt trước đường, nhìn trước)
+// Ngưỡng "ngày ngắn" khi đặt trước đường: đề HARD dùng --reserve-frac nếu có, còn lại --short-frac.
+static double shortFracOf(const RunOpt& opt) { return opt.reserve && opt.reserveFrac > 0 ? opt.reserveFrac : opt.w.shortFrac; }
 
 struct MState {
     vector<AState> ag;
@@ -1445,7 +1448,7 @@ static Common setupCommon(const vector<int>& kinds, RunOpt& opt, int fromDay = 0
         // đường của khung đánh dấu trước: ngày ngắn ngay trước khung (chuỗi 3 ngày ngắn) sẽ tránh chúng
         for (auto& fr : frames) { R[fr.a] = fr.RA; R[fr.b] = fr.RB; }
         for (int d = D - 1; d >= max(1, fromDay); d--) {
-            if (daySteps[d] >= opt.w.shortFrac * mean) continue;
+            if (daySteps[d] >= shortFracOf(opt) * mean) continue;
             if (inPair[d]) continue;
             vector<uint8_t> st(NC, 0);
             if (d + 1 < D && !R[d + 1].empty())  // ngày d+1 cũng ngắn: tránh đường của nó (coi như tắc)
@@ -1512,7 +1515,7 @@ static MState planDay(const Common& cm, const MState& root, int d, const RunOpt&
     int depth = opt.rdepth;
     {
         double mean = 0; for (int x : daySteps) mean += x; mean /= D;
-        for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < opt.w.shortFrac * mean) depth = max(depth, opt.rdepthShort);
+        for (int k = d + 1; k <= d + 3 && k < D; k++) if (daySteps[k] < shortFracOf(opt) * mean) depth = max(depth, opt.rdepthShort);
     }
     int L = min(depth, D - 1 - d);
     vector<MState> quick;
@@ -1922,6 +1925,7 @@ int main(int argc, char** argv) {
     opt.predTraffic = stoi(arg(argc, argv, "--pred-traffic", "1"));
     opt.w.ruinPct = stoi(arg(argc, argv, "--ruin", "7"));
     opt.w.shortFrac = stod(arg(argc, argv, "--short-frac", "0.85"));
+    opt.reserveFrac = stod(arg(argc, argv, "--reserve-frac", "0"));
     opt.stopAfter = stoi(arg(argc, argv, "--days", "0"));
     opt.beam = stoi(arg(argc, argv, "--beam", "1"));
     opt.cands = stoi(arg(argc, argv, "--cands", "3"));
