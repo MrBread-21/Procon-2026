@@ -1,4 +1,5 @@
-"""Mock Contest: chơi liên tục, mỗi lần một câu (đủ luồng), ghi bảng xếp hạng từng vòng.
+"""
+Mock Contest: chơi liên tục, mỗi lần một câu (đủ luồng), ghi bảng xếp hạng từng vòng.
 
     python -X utf8 experiments/mock_loop.py [--match 14] [--questions Q01 Q03 ...] [--rounds N]
 
@@ -7,6 +8,9 @@
 - Vòng xong đọc /api/game/result ngay (trước khi câu tự reset), ghi results/mock_rounds/rankings.jsonl
   và in bảng: hạng của mình, số đội có điểm, các đội đứng trên.
 - Chỉ một client nộp cho mỗi câu; không reset gì (Mock tự reset).
+- --any-order: vào ngay câu nào mở chọn xe trước (trong --questions), không xoay vòng theo số lần đã chơi. Dùng để
+  đấu cùng các đội khác: máy chủ giấu đội nào đã chọn xe cho tới khi vòng bắt đầu, nên chỉ có thể vào mọi vòng của
+  các câu họ hay chơi.
 """
 import argparse
 from datetime import datetime
@@ -60,6 +64,8 @@ def main():
     parser.add_argument("--cpp-flags", default="", help="Cờ solver C++ mode day (rỗng = mặc định client)")
     parser.add_argument("--peer", action="store_true",
                         help="Hai máy: máy B chạy experiments/practice_loop_b.py trỏ vào thư mục chia sẻ results/live")
+    parser.add_argument("--any-order", action="store_true",
+                        help="Vào câu nào mở chọn xe trước, không xoay vòng theo số lần đã chơi")
     args = parser.parse_args()
     api = LiveAPI(str(ROOT / ".env"))
     match = next(m for m in list_matches(api) if m["id"] == args.match)
@@ -88,7 +94,7 @@ def main():
                 continue
             left = state.get("selection_deadline_in")
             # Chỉ vào câu chơi ít lần nhất: mọi câu được chơi một lượt trước khi lặp lại câu nào.
-            if played[name] > min(played.values()):
+            if not args.any_order and played[name] > min(played.values()):
                 continue
             if state.get("status") == "selecting_agents" and left is not None and left >= args.min_select:
                 ready.append((played[name], name, gid))

@@ -30,6 +30,8 @@ CPP_MARGIN = 2.0  # giây trước hạn ngày mà solver C++ phải xong (chờ
 EARLY_MIN = 2.0  # cửa sổ chọn xe còn ít hơn chừng này giây sau prep thì không chạy sớm solver ngày 1
 PIPE_LEAD = 0.8  # giải trước: solver ngày sau phải xong trước lúc ngày đó mở chừng này giây
 PIPE_MIN = 4.0  # còn ít hơn chừng này giây thì không giải trước ngày sau (ngày đó chạy như cũ); Q gần như không đổi từ 8 s tới 28 s
+STALE_Q = 1  # giải trước, trạng thái thật lệch dự đoán (xe đội khác): vẫn nộp bài giải trước nếu hợp lệ, không mất loại và
+             # số suất hôm nay không kém dự đoán quá chừng này (không thì giải lại như cũ, thời gian phản hồi gần cả ngày)
 
 
 def detect_mode(requested, game_id, remote, day_info=None):
@@ -105,18 +107,57 @@ def same_effect(board, predicted, actual, actions):
             and a.state.road_history[-1:] == b.state.road_history[-1:])
 
 
-def predict_next(board, config, state, actions, day):
-    """Trạng thái đầu ngày sau nếu máy chủ áp dụng `actions`. Đường tính như máy chủ: lượt dừng hai ngày gần nhất chia
-    cho players của đề; chỉ biết lượt của đội mình nên coi đội khác không làm tắc (trận nhiều đội: đường gần như luôn
-    thông). Sai thì lúc ngày mới mở start_key không khớp và ngày đó chạy như cũ."""
-    nxt = simulate_day(board, state, actions, board.day_steps[day]).state
-    players = config.get('players') or 1
+def retime(board, state, actions, steps):
+    """Nắn bài cho đúng `steps` bước theo đường của `state`: đường thật đông hơn dự đoán thì xe đi chậm hơn nên bỏ các
+    lệnh không còn kịp cuối ngày; thông hơn thì đợi thêm ở cuối. Lộ trình giữ nguyên; trả bài mới (có thể vẫn không hợp
+    lệ vì xăng, phải simulate lại)."""
+    out = []
+    for car, commands in enumerate(actions):
+        pos, total, fixed = state.agents[car].pos, 0, []
+        for command in commands:
+            if command < 0:
+                wait = min(-command, steps - total)
+                if wait > 0:
+                    fixed.append(-wait)
+                    total += wait
+            else:
+                cost = board.cost(pos, state.traffic)[0]
+                if total + cost > steps:
+                    break
+                fixed.append(command)
+                total += cost
+                pos = board.neighbor(pos, command)
+            if total >= steps:
+                break
+        if total < steps:
+            if fixed and fixed[-1] < 0:
+                fixed[-1] -= steps - total
+            else:
+                fixed.append(total - steps)
+        out.append(fixed)
+    return out
+
+
+def own_traffic(board, history, players):
+    """Trạng thái đường chỉ do xe đội mình: lượt dừng các ngày trong `history` chia cho players, như máy chủ."""
     total = Counter()
-    for counts in nxt.road_history:
+    for counts in history:
         for p, c in counts.items():
             total[int(p)] += c
-    nxt.traffic = {p: (2 if total[p]/players >= board.jammed_threshold else
-                       1 if total[p]/players >= board.busy_threshold else 0) for p in nxt.traffic}
+    return lambda p: (2 if total[p]/players >= board.jammed_threshold else
+                      1 if total[p]/players >= board.busy_threshold else 0)
+
+
+def predict_next(board, config, state, actions, day):
+    """Trạng thái đầu ngày sau nếu máy chủ áp dụng `actions`. Đường tính như máy chủ: lượt dừng hai ngày gần nhất chia
+    cho players của đề. Lượt của đội khác không biết trước: ô nào hôm nay máy chủ báo đông/tắc hơn mức xe mình gây ra
+    (trận nhiều đội) thì coi ngày sau vẫn ít nhất như vậy, vì đội khác thường đi lại các tuyến cũ. Sai thì lúc ngày mới
+    mở bài giải trước được thử lại trên trạng thái thật (fast_next)."""
+    nxt = simulate_day(board, state, actions, board.day_steps[day]).state
+    players = config.get('players') or 1
+    mine_now, mine_next = own_traffic(board, state.road_history, players), own_traffic(board, nxt.road_history, players)
+    others = {p: s for p, s in state.traffic.items() if s > mine_now(p)}
+    nxt.traffic = {p: max(mine_next(p), others.get(p, 0)) for p in nxt.traffic}
     return nxt
 
 
@@ -718,15 +759,40 @@ class MatchRunner:
         if raw is None:
             return False
         fetched = self.clock.monotonic()
+        stale = ''
         try:
             state = authoritative_state(board, raw, {}, self.journal)
             actions, source, _ = session.best()
-            if start_key(state) != text and not same_effect(board, session.state, state, actions):
-                return False
             steps = board.day_steps[day+1]
             checked = simulate_day(board, state, actions, steps) if actions is not None else None
-            if checked is None or not checked.valid:
+            if checked is not None and not checked.valid:
+                # đường thật khác dự đoán nên xe đi nhanh/chậm hơn, tổng số bước lệch: nắn lại theo đường thật
+                fixed = retime(board, state, actions, steps)
+                checked = simulate_day(board, state, fixed, steps)
+                if not checked.valid:
+                    print(f'Ngày {day+2}: bài giải trước không hợp lệ trên trạng thái máy chủ kể cả khi nắn lại '
+                          f'({checked.errors[:1]}); chạy lại solver.', flush=True)
+                    return False
+                original, actions = actions, fixed
+            else:
+                original = actions
+            if checked is None:
                 return False
+            actual = start_key(state)
+            if actual != text and not same_effect(board, session.state, state, original):
+                # Trận nhiều đội: xe đội khác làm đổi lượt đi và tắc đường nên trạng thái thật lệch dự đoán. Giải lại
+                # thì phải nộp sát hạn và cả ngày không giải trước được ngày sau; nên vẫn nộp bài giải trước nếu
+                # trên trạng thái thật nó không mất loại và số suất hôm nay không kém dự đoán quá STALE_Q.
+                pred = simulate_day(board, session.state, original, steps)
+                gain = lambda before, r: (len(r.state.brands), r.state.daily_sum - before.daily_sum,
+                                          r.state.portions - before.portions)
+                (u1, d1, q1), (u0, d0, q0) = gain(state, checked), gain(session.state, pred)
+                if not pred.valid or u1 < u0 or d1 < d0 or q1 < q0 - STALE_Q:
+                    print(f'Ngày {day+2}: trạng thái lệch dự đoán ({key_diff(text, actual)}); bài giải trước trên '
+                          f'trạng thái thật {d1} loại {q1} suất so với dự đoán {d0} loại {q0} suất; chạy lại solver.',
+                          flush=True)
+                    return False
+                stale = f' (trạng thái lệch dự đoán: {key_diff(text, actual)}; bài vẫn {d1} loại {q1} suất, dự đoán {d0}/{q0})'
         except Exception as error:
             print(f'Ngày {day+2}: nộp nhanh lỗi ({type(error).__name__}: {error}); xử lý như thường.', flush=True)
             return False
@@ -754,7 +820,7 @@ class MatchRunner:
         self.save()
         opened = (limits[day+1] if day + 1 < len(limits) and limits[day+1] else 30.) - (next_deadline - self.clock.monotonic())
         print(f'Ngày {day+2}: máy chủ đã nhận bài giải trước (timed, {opened:.1f}s sau khi ngày mở, lấy /day '
-              f'{fetched - deadline:.1f}s sau hạn ngày trước), bài máy {source}.', flush=True)
+              f'{fetched - deadline:.1f}s sau hạn ngày trước), bài máy {source}{stale}.', flush=True)
         self.start_next(board, state, day + 1, entry, next_deadline)
         return True
 
@@ -800,6 +866,10 @@ class MatchRunner:
         # budget đã trừ --reserve (dành cho bài nhanh và mạng). Bài nhanh đã nộp làm dự phòng nên C++ được chạy
         # tới còn CPP_MARGIN giây trước hạn (đủ chờ tiến trình, simulate và POST).
         cpp_budget = max(1.0, budget + self.reserve - self.cpp.get('margin', CPP_MARGIN))
+        if staged and mode == 'timed' and self.pipelining():
+            # Giải trước lệch (trận nhiều đội) nên phải giải lại: chỉ dùng nửa ngân sách để phần còn lại giải trước
+            # ngày sau, không thì từ đó tới hết trận ngày nào cũng nộp sát hạn. Q gần như không đổi từ 8 s tới 28 s.
+            cpp_budget = min(cpp_budget, max(PIPE_MIN, 0.5 * cpp_budget))
         if getattr(self, 'cpp_mode', None) is None:
             # Chạy lại giữa trận (không qua cửa sổ chọn xe): lấy chế độ solver đã lưu, không thì đề dễ bị chạy đủ giờ.
             self.cpp_mode = saved_mode(self.folder/'cpp')

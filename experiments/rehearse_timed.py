@@ -32,8 +32,11 @@ class TimedServer:
     team_id = "62"
     timeout = 5.0
 
-    def __init__(self, config, day_seconds=None, latency=0.0, errors=0.0, seed=0):
+    def __init__(self, config, day_seconds=None, latency=0.0, errors=0.0, seed=0, others=0, jitter=0):
         self.config = dict(config)
+        # giả lập xe đội khác (trận nhiều đội): `others` ô đường cố định đông mỗi ngày từ ngày 2 (đội khác đi lại tuyến
+        # cũ) cộng `jitter` ô ngẫu nhiên mỗi ngày
+        self.others, self.jitter, self.hot = others, jitter, None
         if day_seconds:
             self.config["daySeconds"] = [day_seconds] * len(config["daySteps"])
         # Máy chủ thật chia lượt xe trên ô đường cho số đội của trận (players), kể cả đội không chơi; máy chủ
@@ -62,6 +65,12 @@ class TimedServer:
             steps = self.board.day_steps[self.day]
             actions = self.pending.get(self.day, [[-steps]] * len(self.board.starts))
             self.state = simulate_day(self.board, self.state, actions, steps).state
+            if self.others or self.jitter:
+                roads = [p for p in range(self.board.width * self.board.height) if self.board.terrain(p) == 1]
+                if self.hot is None:
+                    self.hot = self.rng.sample(roads, min(self.others, len(roads)))
+                for p in self.hot + self.rng.sample(roads, min(self.jitter, len(roads))):
+                    self.state.traffic[p] = max(self.state.traffic.get(p, 0), 1)
             # Không có bài hợp lệ thì coi như phản hồi hết cả ngày.
             self.response.append(self.last_valid.get(self.day, limit))
             self.day_started += limit
@@ -152,6 +161,10 @@ def main():
     parser.add_argument("--cpp-easy-seconds", type=float, default=0.0,
                         help="Giây C++ mỗi ngày khi đề được xếp dễ (--auto 2); mặc định 0 (đủ ngân sách) như client")
     parser.add_argument("--no-pipeline", action="store_true", help="Tắt giải trước ngày sau (như client --no-pipeline)")
+    parser.add_argument("--others", type=int, default=0,
+                        help="Giả lập đội khác: chừng này ô đường cố định bị đông mỗi ngày (từ ngày 2)")
+    parser.add_argument("--others-jitter", type=int, default=0,
+                        help="Giả lập đội khác: thêm chừng này ô đường ngẫu nhiên bị đông mỗi ngày")
     args = parser.parse_args()
     config_path = Path(args.config) if args.config else ROOT / "output/team_selection" / args.case / "config.json"
     if args.config:
@@ -159,7 +172,7 @@ def main():
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     if args.selection_seconds:
         config["agent_selection_time_limit"] = args.selection_seconds
-    server = TimedServer(config, args.day_seconds, args.latency, args.errors)
+    server = TimedServer(config, args.day_seconds, args.latency, args.errors, others=args.others, jitter=args.others_jitter)
     from functools import partial
     predictor = partial(predict, workers=args.workers)
     if args.crash_at:
