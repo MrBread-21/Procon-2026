@@ -24,13 +24,13 @@ Hướng dẫn từ đầu tới cuối cho trận thi chạy solver C++ trên h
 
 ## Máy nào làm gì ở từng loại trận
 
-| | Practice | Mock contest | Thi chính thức |
-|---|---|---|---|
-| Đặc điểm | một đội, không tính giờ, chạy lại được | tính giờ như thi, nhiều đội, điểm công khai | tính giờ, nhiều đội, **một lần duy nhất** |
-| Dùng để | đo điểm, tập dượt hai máy | tập dượt đúng giờ giấc và thao tác ngày thi | lấy kết quả |
-| Máy A | chạy client với `--mode practice`, nộp bài | chạy client với `--mode timed`, nộp bài | chạy client với `--mode timed`, nộp bài |
-| Máy B | chạy `machine_b` thêm `--practice --practice-pairs`, không nộp | chạy `machine_b` như thi chính thức, không nộp | chạy `machine_b`, không nộp |
-| Sau trận | **reset câu đó ngay** để không lộ điểm | không reset được; chỉ chạy bản đầy đủ khi cần tập dượt | không reset |
+|              | Practice                                                               | Mock contest                                                          | Thi chính thức                                        |
+| ------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------- |
+| Đặc điểm | một đội, không tính giờ, chạy lại được                      | tính giờ như thi, nhiều đội, điểm công khai                  | tính giờ, nhiều đội, **một lần duy nhất** |
+| Dùng để   | đo điểm, tập dượt hai máy                                       | tập dượt đúng giờ giấc và thao tác ngày thi                 | lấy kết quả                                          |
+| Máy A       | chạy client với `--mode practice`, nộp bài                       | chạy client với `--mode timed`, nộp bài                         | chạy client với `--mode timed`, nộp bài           |
+| Máy B       | chạy `machine_b` thêm `--practice --practice-pairs`, không nộp | chạy `machine_b` như thi chính thức, không nộp                | chạy `machine_b`, không nộp                        |
+| Sau trận    | **reset câu đó ngay** để không lộ điểm                  | không reset được; chỉ chạy bản đầy đủ khi cần tập dượt | không reset                                            |
 
 Lệnh cụ thể (thay `ID_TRAN`, `ID_DOI`; máy B Windows chạy `$env:PYTHONPATH = "src"` trước):
 
@@ -53,6 +53,7 @@ python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer
 ```
 
 Ghi chú:
+
 - Practice: máy A có thể dùng tên câu, ví dụ `Q4 --match 28`, kèm `--run-dir` để biết trước thư mục cho máy B (mục 8). ID Practice dạng `<game_id>:<ID_DOI>` thì trong `--dest` chỉ lấy phần `<game_id>` trước dấu `:`.
 - Chỉ có máy A: thay `--peer-dir` bằng `--single-machine`, không chạy lệnh máy B.
 - Mỗi đội/trận chỉ một máy chạy `play_match.py`. Máy B không bao giờ nộp bài.
@@ -91,6 +92,7 @@ powershell -ExecutionPolicy Bypass -File "<thư mục code>\experiments\lan\setu
 ```
 
 Script làm các việc sau:
+
 - đặt IP tĩnh cho cổng dây, không gateway (bỏ `-StaticIp` nếu dùng switch/router có DHCP; cổng không tên `Ethernet` thì thêm `-Adapter "<tên cổng>"`);
 - đặt mạng Private, mở tường lửa cho chia sẻ file và ping;
 - tạo tài khoản local `teamb` (hỏi mật khẩu);
@@ -134,15 +136,15 @@ Trên **cả hai máy**, chạy kiểm tra trước trận (chỉ gửi GET, kh�
 python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 ```
 
-| Triệu chứng | Nguyên nhân thường gặp | Sửa |
-|---|---|---|
-| `ping` hết giờ | mạng máy A là Public, tường lửa chặn | chạy lại `setup_a.ps1` |
-| `ipconfig` ra `169.254.x.x` | phòng chỉ cấp một IP, hoặc dây/switch chưa nối lên | dùng cách 2 ở mục 2 |
-| ping được nhưng cổng 445 hỏng | chưa mở tường lửa chia sẻ file | chạy lại `setup_a.ps1` |
-| `New-Item` báo Access denied | sai tài khoản, hoặc thiếu quyền NTFS | `net use \\192.168.50.1\live /user:<TÊN-MÁY-A>\teamb` |
-| Linux `mount error(13)` | sai mật khẩu hoặc thiếu `domain=` | đặt lại mật khẩu `teamb`, thêm `domain=` |
-| Ethernet Disconnected, `NO-CARRIER` | dây chưa cắm chặt hoặc hỏng | cắm lại tới khi đèn cổng sáng, thử dây khác |
-| máy B không ra Internet | điền gateway cho cổng dây | xoá gateway của cổng dây |
+| Triệu chứng                         | Nguyên nhân thường gặp                                 | Sửa                                                      |
+| ------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------- |
+| `ping` hết giờ                    | mạng máy A là Public, tường lửa chặn                 | chạy lại `setup_a.ps1`                                |
+| `ipconfig` ra `169.254.x.x`       | phòng chỉ cấp một IP, hoặc dây/switch chưa nối lên | dùng cách 2 ở mục 2                                   |
+| ping được nhưng cổng 445 hỏng   | chưa mở tường lửa chia sẻ file                        | chạy lại `setup_a.ps1`                                |
+| `New-Item` báo Access denied       | sai tài khoản, hoặc thiếu quyền NTFS                   | `net use \\192.168.50.1\live /user:<TÊN-MÁY-A>\teamb` |
+| Linux `mount error(13)`             | sai mật khẩu hoặc thiếu `domain=`                     | đặt lại mật khẩu `teamb`, thêm `domain=`        |
+| Ethernet Disconnected, `NO-CARRIER` | dây chưa cắm chặt hoặc hỏng                           | cắm lại tới khi đèn cổng sáng, thử dây khác     |
+| máy B không ra Internet             | điền gateway cho cổng dây                               | xoá gateway của cổng dây                              |
 
 ## 6. Chạy khi thi
 
@@ -172,6 +174,7 @@ python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer
 - Chắc chắn không có máy B: ở máy A thay `--peer-dir` bằng `--single-machine`.
 
 Máy B làm ba việc song song:
+
 - **Khung cặp ngày ngắn:** tính trong nền tới sát hạn chót, chừa 12 s.
 - **Portfolio:** mỗi ngày đọc `state_XX.txt` của máy A, chạy `day` với 3 seed song song, ghi bài tốt nhất vào `day_XX_seedB.txt` (ghi `.tmp` trước rồi đổi tên). Máy B dừng lúc còn 3 s trước hạn ngày; máy A chốt bài lúc còn 2 s. Khi máy A giải trước ngày sau, trạng thái của ngày sau xuất hiện trong ngày hôm trước và máy B dừng trước lúc ngày đó mở. **Máy B phải chạy code mới (`git pull`)**, code cũ không biết hạn này nên bài máy B tới muộn và không được dùng (máy A vẫn chạy bình thường).
 - **Nhịp tim:** mỗi giây ghi file `machine_b.alive` vào thư mục của máy A. Dòng log bắt đầu bằng `!!!` là lỗi cần xử lý ngay (ví dụ `!!! KHÔNG ghi được nhịp tim ...`).
@@ -180,11 +183,11 @@ Máy B làm ba việc song song:
 
 Máy A theo dõi `machine_b.alive`. Nội dung file không đổi trong 6 s thì máy A coi máy B đã mất.
 
-| Tình huống | Máy A làm gì | Dòng log của máy A |
-|---|---|---|
-| Chọn xe xong mà chưa thấy máy B | tự tính khung cặp ngày ngắn bằng nửa số luồng, như `--single-machine` | `KHÔNG thấy nhịp tim máy B lúc chọn xe xong, máy A tự tính khung` |
-| Máy B mất giữa trận | từ ngày kế tiếp thôi chờ bài B, tự tính các khung còn lại; khung máy B đã gửi thì giữ | `KHÔNG thấy nhịp tim máy B, máy A chạy như một máy` |
-| Máy B chạy lại | lại chờ và nhận bài B | `máy B đang chạy` |
+| Tình huống                         | Máy A làm gì                                                                                         | Dòng log của máy A                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Chọn xe xong mà chưa thấy máy B | tự tính khung cặp ngày ngắn bằng nửa số luồng, như `--single-machine`                       | `KHÔNG thấy nhịp tim máy B lúc chọn xe xong, máy A tự tính khung` |
+| Máy B mất giữa trận              | từ ngày kế tiếp thôi chờ bài B, tự tính các khung còn lại; khung máy B đã gửi thì giữ | `KHÔNG thấy nhịp tim máy B, máy A chạy như một máy`               |
+| Máy B chạy lại                    | lại chờ và nhận bài B                                                                              | `máy B đang chạy`                                                       |
 
 Bài của máy B bị bỏ (máy A nộp bài của mình) nếu bài đó lập từ trạng thái khác, sai số dòng, không hợp lệ theo simulator, hoặc tới muộn.
 
