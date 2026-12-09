@@ -12,15 +12,15 @@ Chi tiết từng bước ở [may_B_windows.md](may_B_windows.md) và [thi_hai_
 
 ## Máy A (một lần)
 
-- [ ] `setup_a.ps1 -StaticIp 192.168.50.1` bằng quyền Admin, gửi tên máy A và mật khẩu `teamb` cho máy B
+- [ ] `setup_a.ps1` bằng quyền Admin (nối thẳng hai máy thì thêm `-StaticIp 192.168.50.1`), xem `<IP máy A>` bằng `ipconfig`, gửi tên máy A và mật khẩu `teamb` cho máy B
 
 ## Lúc test: mạng (chạy trên máy B)
 
-- [ ] Cổng dây có IP `192.168.50.2`, mask `255.255.255.0`, không gateway
-- [ ] `ping 192.168.50.1` có Reply
-- [ ] `Test-NetConnection 192.168.50.1 -Port 445` ra `TcpTestSucceeded : True`
-- [ ] `net use \\192.168.50.1\live /user:<TENMAYA>\teamb`, ghi và xoá được một file thử
-- [ ] `Test-NetConnection hexudon.hairbui76.id.vn -Port 443` ra `True` (nếu máy chủ BTC đặt trong LAN thì kiểm tra IP máy chủ đó, và cả hai máy thêm `--base-url`)
+- [ ] Cổng dây: nối thẳng thì IP `192.168.50.2`, mask `255.255.255.0`, không gateway; cắm switch của BTC thì IP tự động cùng dải với máy A
+- [ ] `ping <IP máy A>` có Reply
+- [ ] `Test-NetConnection <IP máy A> -Port 445` ra `TcpTestSucceeded : True`
+- [ ] `net use \\<IP máy A>\live /user:<TENMAYA>\teamb`, ghi và xoá được một file thử
+- [ ] `Test-NetConnection procon26.vku.edu -Port 443` ra `True` (máy chủ thi; Practice/Mock cũ là `hexudon.hairbui76.id.vn`)
 
 ## Lúc test: preflight (cả hai máy, chỉ gửi GET)
 
@@ -42,7 +42,7 @@ Thứ tự bật không quan trọng, máy B tự chờ thư mục của máy A.
 python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp-threads 7 --peer-dir --run-dir results\live\tap_Q1
 # máy B
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b <game_id> --dest "\\192.168.50.1\live\tap_Q1\cpp" --portfolio --practice --practice-pairs --threads 16
+python -X utf8 -m hexudon.machine_b <game_id> --dest "\\<IP máy A>\live\tap_Q1\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
 - [ ] Máy B in `Portfolio ngày N: ...` mỗi ngày, không có dòng `!!!`

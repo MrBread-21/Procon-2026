@@ -9,10 +9,10 @@ Làm xong mục 0 tới 6 trước ngày thi. Mục 7 là lệnh dùng khi thi.
 Máy A (máy nộp bài) chia sẻ thư mục `results\live` để máy B ghi bài sang. Trên máy A, mở **PowerShell quyền Admin** ở thư mục code và chạy:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File experiments\lan\setup_a.ps1 -StaticIp 192.168.50.1
+powershell -ExecutionPolicy Bypass -File experiments\lan\setup_a.ps1
 ```
 
-Script đặt IP tĩnh `192.168.50.1` cho cổng dây, mở tường lửa chia sẻ file, tạo tài khoản local `teamb` (hỏi mật khẩu) và chia sẻ thư mục thành `\\192.168.50.1\live`. Nếu cổng dây của máy A không tên là `Ethernet`, thêm `-Adapter "<tên cổng>"` (xem bằng `Get-NetAdapter`).
+Nối thẳng hai máy bằng một dây thì thêm `-StaticIp 192.168.50.1` để script đặt IP tĩnh cho cổng dây; cắm chung switch của BTC thì không thêm (IP do LAN cấp). Script mở tường lửa chia sẻ file, tạo tài khoản local `teamb` (hỏi mật khẩu) và chia sẻ thư mục thành `\\<IP máy A>\live`. Nếu cổng dây của máy A không tên là `Ethernet`, thêm `-Adapter "<tên cổng>"` (xem bằng `Get-NetAdapter`).
 
 Sau đó gửi cho người dùng máy B, qua kênh riêng: **tên máy A** (lệnh `hostname`) và **mật khẩu `teamb`**. Sau trận, gỡ trên máy A bằng `Remove-SmbShare live -Force; Remove-LocalUser teamb`.
 
@@ -67,7 +67,9 @@ Dùng cùng token với máy A. Token hết hạn sau khoảng một ngày, nên
 
 ## 5. Nối dây LAN với máy A
 
-Máy A dùng IP `192.168.50.1`, đã chạy `experiments\lan\setup_a.ps1` để chia sẻ thư mục `live` và tạo tài khoản `teamb`. Máy B dùng IP `192.168.50.2`.
+Máy A đã chạy `experiments\lan\setup_a.ps1` để chia sẻ thư mục `live` và tạo tài khoản `teamb`. `<IP máy A>` là IP cổng dây của máy A: nối thẳng hai máy bằng một dây thì là `192.168.50.1` (IP tĩnh); cắm chung switch vào LAN của BTC thì IP do LAN cấp tự động, xem bằng `ipconfig` trên máy A (ví dụ `172.26.9.69`).
+
+Cắm chung switch của BTC thì máy B để IP tự động và bỏ qua lệnh `netsh` bên dưới. Nối thẳng hai máy thì máy B dùng IP `192.168.50.2`.
 
 Mở **PowerShell quyền Admin** trên máy B:
 
@@ -75,7 +77,7 @@ Mở **PowerShell quyền Admin** trên máy B:
 Get-NetAdapter                       # xem tên cổng dây, thường là "Ethernet"
 netsh interface ipv4 set address name="Ethernet" static 192.168.50.2 255.255.255.0
 Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
-ping 192.168.50.1
+ping <IP máy A>
 ```
 
 Không đặt gateway cho cổng dây, để Internet vẫn đi qua Wi-Fi.
@@ -83,9 +85,9 @@ Không đặt gateway cho cổng dây, để Internet vẫn đi qua Wi-Fi.
 Đăng nhập thư mục chia sẻ của máy A, thay `<TENMAYA>` bằng tên máy A và nhập mật khẩu của `teamb`:
 
 ```powershell
-net use \\192.168.50.1\live /user:<TENMAYA>\teamb /persistent:yes
-echo test > \\192.168.50.1\live\b_test.txt
-del \\192.168.50.1\live\b_test.txt
+net use \\<IP máy A>\live /user:<TENMAYA>\teamb /persistent:yes
+echo test > \\<IP máy A>\live\b_test.txt
+del \\<IP máy A>\live\b_test.txt
 ```
 
 Ghi và xoá được file thử là xong.
@@ -93,7 +95,7 @@ Ghi và xoá được file thử là xong.
 Để khởi động lại máy không phải đăng nhập lại, lưu mật khẩu một lần (cửa sổ PowerShell thường, không phải Admin):
 
 ```powershell
-cmdkey /add:192.168.50.1 /user:<TENMAYA>	eamb /pass:<mật khẩu teamb>
+cmdkey /add:<IP máy A> /user:<TENMAYA>\teamb /pass:<mật khẩu teamb>
 ```
 
 Vòng lặp máy B (`practice_loop_b.py`) báo `Không đọc được ...` mỗi 30 s nếu chưa đăng nhập được thư mục chia sẻ.
@@ -123,10 +125,10 @@ Mở PowerShell ở `C:\BTL_TTUD` **trước khi trận mở chọn xe**:
 ```powershell
 cd C:\BTL_TTUD
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\<IP máy A>\live" --portfolio --threads 16
 ```
 
-- ID trận và mã đội lấy từ `.env` của máy B (`HEXUDON_GAME_ID`, `HEXUDON_TEAM_ID`, giống máy A). Máy B ghi vào `\\192.168.50.1\live\<ID trận>_<mã đội>\cpp`, trùng thư mục máy A tạo, và tự chờ tới khi thư mục xuất hiện.
+- ID trận và mã đội lấy từ `.env` của máy B (`HEXUDON_GAME_ID`, `HEXUDON_TEAM_ID`, giống máy A). Máy B ghi vào `\\<IP máy A>\live\<ID trận>_<mã đội>\cpp`, trùng thư mục máy A tạo, và tự chờ tới khi thư mục xuất hiện.
 - `--threads 16`: dùng hết 16 luồng. Mặc định máy B chạy 3 seed song song, mỗi seed 5 luồng.
 - Mỗi ngày log in một dòng `Portfolio ngày N: ...`. Dòng bắt đầu bằng `!!!` là lỗi cần báo ngay, ví dụ không ghi được sang máy A.
 - Dừng: `Ctrl+C`. Nếu máy B bị tắt giữa trận, chạy lại **đúng lệnh trên**: máy B tự bỏ qua các ngày đã qua và tiếp tục.
@@ -142,7 +144,7 @@ python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer
 Practice không tính giờ, nên máy B cần thêm `--practice --practice-pairs`:
 
 ```powershell
-python -X utf8 -m hexudon.machine_b <ID_PRACTICE> --dest "\\192.168.50.1\live\<ID_PRACTICE>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
+python -X utf8 -m hexudon.machine_b <ID_PRACTICE> --dest "\\<IP máy A>\live\<ID_PRACTICE>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
 Máy A chạy với `--mode practice --peer-dir`. Chạy xong Practice thì reset câu đó trên website để không lộ điểm.
@@ -150,5 +152,5 @@ Máy A chạy với `--mode practice --peer-dir`. Chạy xong Practice thì rese
 ## 9. Sau trận
 
 ```powershell
-net use \\192.168.50.1\live /delete
+net use \\<IP máy A>\live /delete
 ```

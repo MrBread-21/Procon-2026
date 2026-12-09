@@ -63,14 +63,14 @@ python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --sing
 
 Máy A chọn xe và nộp bài; máy B chỉ tính thêm, không bao giờ nộp. Máy nào bật trước cũng được. Mất máy B thì máy A tự chạy một mình sau khoảng 6 giây.
 
-**Chuẩn bị một lần:**
-- Máy A (Windows, PowerShell quyền Admin): `powershell -ExecutionPolicy Bypass -File experiments\lan\setup_a.ps1 -StaticIp 192.168.50.1`
-- Máy B Windows: IP tĩnh `192.168.50.2`, rồi `net use \\192.168.50.1\live /user:<TENMAYA>\teamb /persistent:yes` (xem [may_B_windows.md](may_B_windows.md)).
-- Máy B Linux: IP tĩnh `192.168.50.2`, rồi mount thư mục chia sẻ:
+**Chuẩn bị một lần:** `<IP máy A>` là IP cổng dây của máy A: nối thẳng hai máy bằng một dây thì là `192.168.50.1` (IP tĩnh); cắm chung switch vào LAN của BTC thì IP do LAN cấp tự động, xem bằng `ipconfig` trên máy A (ví dụ `172.26.9.69`).
+- Máy A (Windows, PowerShell quyền Admin): `powershell -ExecutionPolicy Bypass -File experiments\lan\setup_a.ps1`, thêm `-StaticIp 192.168.50.1` nếu nối thẳng hai máy
+- Máy B Windows: nối thẳng thì IP tĩnh `192.168.50.2`, cắm switch của BTC thì để IP tự động; rồi `net use \\<IP máy A>\live /user:<TENMAYA>\teamb /persistent:yes` (xem [may_B_windows.md](may_B_windows.md)).
+- Máy B Linux: nối thẳng thì IP tĩnh `192.168.50.2`, cắm switch của BTC thì để IP tự động; rồi mount thư mục chia sẻ:
 
 ```bash
 sudo apt install -y cifs-utils && sudo mkdir -p /mnt/live
-sudo mount -t cifs //192.168.50.1/live /mnt/live -o username=teamb,domain=<TENMAYA>,uid=$(id -u),gid=$(id -g),vers=3.0
+sudo mount -t cifs //<IP máy A>/live /mnt/live -o username=teamb,domain=<TENMAYA>,uid=$(id -u),gid=$(id -g),vers=3.0
 ```
 
 **Luyện (Practice).** Mỗi lượt dùng một tên `--run-dir` mới (`tap_Q1`, `tap_Q1_b`, ...), hai máy cùng tên:
@@ -80,7 +80,7 @@ sudo mount -t cifs //192.168.50.1/live /mnt/live -o username=teamb,domain=<TENMA
 python -X utf8 play_match.py Q1 --match 28 --algorithm cpp --mode practice --cpp-threads 7 --peer-dir --run-dir results\live\tap_Q1
 # máy B Windows (game_id lấy từ dòng máy A in ra)
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b <game_id> --dest "\\192.168.50.1\live\tap_Q1\cpp" --portfolio --practice --practice-pairs --threads 16
+python -X utf8 -m hexudon.machine_b <game_id> --dest "\\<IP máy A>\live\tap_Q1\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
 ```bash
@@ -95,7 +95,7 @@ PYTHONPATH=src python3 -X utf8 -m hexudon.machine_b <game_id> --dest /mnt/live/t
 python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 # máy B Windows
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\<IP máy A>\live" --portfolio --threads 16
 ```
 
 ```bash
@@ -115,7 +115,7 @@ python -X utf8 experiments/practice_loop.py --threads 7
 # hai máy: máy A
 python -X utf8 experiments/practice_loop.py --peer --threads 7
 # hai máy: máy B Windows
-python -X utf8 experiments/practice_loop_b.py --share "\\192.168.50.1\live" --threads 16
+python -X utf8 experiments/practice_loop_b.py --share "\\<IP máy A>\live" --threads 16
 ```
 
 ```bash

@@ -40,14 +40,14 @@ Lệnh cụ thể (thay `ID_TRAN`, `ID_DOI`; máy B Windows chạy `$env:PYTHONP
 # máy A
 python -X utf8 play_match.py ID_TRAN --algorithm cpp --mode practice --cpp-threads 7 --peer-dir
 # máy B
-python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\192.168.50.1\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
+python -X utf8 -m hexudon.machine_b ID_TRAN --dest "\\<IP máy A>\live\<ID_TRAN>_<ID_DOI>\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
 **Thi chính thức** (điền `HEXUDON_GAME_ID` và `HEXUDON_TEAM_ID` trong `.env` của cả hai máy; Mock thì gõ thêm ID sau `play_match.py` và `machine_b`)
 
 ```powershell
 # máy B
-python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\<IP máy A>\live" --portfolio --threads 16
 # máy A
 python -X utf8 play_match.py --algorithm cpp --mode timed --cpp-threads 7 --peer-dir
 ```
@@ -75,10 +75,12 @@ Token đặt trong file `.env` ở thư mục code, một dòng `HEXUDON_TOKEN=<
 
 Hai máy cần cùng lúc: **Internet** (cả hai đều gọi máy chủ BTC) và **thấy nhau trong mạng nội bộ** (máy B ghi file sang máy A).
 
-- **Cách 1: cắm cả hai máy vào một switch** nối lên ổ mạng phòng thi (ở nhà: cùng router hoặc cùng Wi-Fi). Không dùng bộ chia RJ45 "2 ra 1" thụ động, vì nó không phải switch.
+- **Cách 1: cắm cả hai máy vào một switch** nối lên ổ mạng phòng thi (ở nhà: cùng router hoặc cùng Wi-Fi). Hai máy để IP tự động; `<IP máy A>` trong các lệnh dưới là IP cổng dây của máy A, xem bằng `ipconfig` (LAN của BTC cấp dạng `172.26.x.x`). Không dùng bộ chia RJ45 "2 ra 1" thụ động, vì nó không phải switch.
 - **Cách 2 (dự phòng): dây LAN nối thẳng hai máy, Internet đi qua Wi-Fi hoặc điện thoại phát.** Dùng khi phòng thi chỉ cấp một IP mỗi ổ (`ipconfig` ra `169.254.x.x`). Đặt IP tĩnh cho **cổng dây**, để trống gateway:
   - máy A: `192.168.50.1`, mask `255.255.255.0`;
   - máy B: `192.168.50.2`, mask `255.255.255.0`.
+
+  Khi đó `<IP máy A>` trong các lệnh dưới là `192.168.50.1`.
 - **Cách 3: chỉ chạy máy A.** Mất khoảng 4-8 Q mỗi map so với hai máy.
 
 Mang theo: switch, 3 dây LAN, bộ chuyển USB-LAN nếu laptop thiếu cổng, điện thoại phát Internet dự phòng.
@@ -113,7 +115,7 @@ sudo nmcli con add type ethernet ifname <cổng dây> con-name lan50 ipv4.method
 sudo nmcli con up lan50
 sudo apt install -y cifs-utils
 sudo mkdir -p /mnt/live
-sudo mount -t cifs //192.168.50.1/live /mnt/live -o username=teamb,domain=<TÊN-MÁY-A>,uid=$(id -u),gid=$(id -g),vers=3.0
+sudo mount -t cifs //<IP máy A>/live /mnt/live -o username=teamb,domain=<TÊN-MÁY-A>,uid=$(id -u),gid=$(id -g),vers=3.0
 ```
 
 Thiếu `domain=<TÊN-MÁY-A>` thì `mount` báo `mount error(13): Permission denied`. Máy B không vào được GitHub thì lấy code qua thư mục chia sẻ: trên máy A chạy `git bundle create results/live/btl_ttud.bundle cpp-solver`, trên máy B chạy `git clone -b cpp-solver /mnt/live/btl_ttud.bundle BTL_TTUD`, rồi build.
@@ -124,9 +126,9 @@ Trên máy B (PowerShell), dùng IP thay cho tên máy:
 
 ```powershell
 ipconfig                                              # cùng dải với máy A, không phải 169.254...
-ping 192.168.50.1                                     # phải có Reply
-Test-NetConnection 192.168.50.1 -Port 445             # TcpTestSucceeded : True
-New-Item "\\192.168.50.1\live\thu.txt"; Remove-Item "\\192.168.50.1\live\thu.txt"
+ping <IP máy A>                                     # phải có Reply
+Test-NetConnection <IP máy A> -Port 445             # TcpTestSucceeded : True
+New-Item "\\<IP máy A>\live\thu.txt"; Remove-Item "\\<IP máy A>\live\thu.txt"
 Test-NetConnection hexudon.hairbui76.id.vn -Port 443  # ra được máy chủ BTC
 ```
 
@@ -141,7 +143,7 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 | `ping` hết giờ                    | mạng máy A là Public, tường lửa chặn                 | chạy lại `setup_a.ps1`                                |
 | `ipconfig` ra `169.254.x.x`       | phòng chỉ cấp một IP, hoặc dây/switch chưa nối lên | dùng cách 2 ở mục 2                                   |
 | ping được nhưng cổng 445 hỏng   | chưa mở tường lửa chia sẻ file                        | chạy lại `setup_a.ps1`                                |
-| `New-Item` báo Access denied       | sai tài khoản, hoặc thiếu quyền NTFS                   | `net use \\192.168.50.1\live /user:<TÊN-MÁY-A>\teamb` |
+| `New-Item` báo Access denied       | sai tài khoản, hoặc thiếu quyền NTFS                   | `net use \\<IP máy A>\live /user:<TÊN-MÁY-A>\teamb` |
 | Linux `mount error(13)`             | sai mật khẩu hoặc thiếu `domain=`                     | đặt lại mật khẩu `teamb`, thêm `domain=`        |
 | Ethernet Disconnected, `NO-CARRIER` | dây chưa cắm chặt hoặc hỏng                           | cắm lại tới khi đèn cổng sáng, thử dây khác     |
 | máy B không ra Internet             | điền gateway cho cổng dây                               | xoá gateway của cổng dây                              |
@@ -153,7 +155,7 @@ python -X utf8 play_match.py ID_TRAN --preflight --algorithm cpp --mode timed
 ```powershell
 # Windows
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b --share "\\192.168.50.1\live" --portfolio --threads 16
+python -X utf8 -m hexudon.machine_b --share "\\<IP máy A>\live" --portfolio --threads 16
 ```
 
 ```bash
@@ -200,7 +202,7 @@ Practice không tính giờ nên máy B cần `--practice --practice-pairs`. Ví
 python -X utf8 play_match.py Q4 --match 28 --algorithm cpp --mode practice --cpp-threads 7 --peer-dir --run-dir results\live\tap_Q4
 # máy B, chạy ngay khi máy A in game_id
 $env:PYTHONPATH = "src"
-python -X utf8 -m hexudon.machine_b <game_id> --dest "\\192.168.50.1\live\tap_Q4\cpp" --portfolio --practice --practice-pairs --threads 16
+python -X utf8 -m hexudon.machine_b <game_id> --dest "\\<IP máy A>\live\tap_Q4\cpp" --portfolio --practice --practice-pairs --threads 16
 ```
 
 Lượt tập thành công khi `results\live\tap_Q4\cpp\` có file `day_XX_seedB.txt` cho từng ngày và log máy A có ngày chọn bài máy B. Chạy một máy thì thay `--peer-dir` bằng `--single-machine` và bỏ lệnh máy B.

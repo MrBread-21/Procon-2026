@@ -1,6 +1,6 @@
 """Máy B cho practice_loop.py --peer và mock_loop.py --peer: mỗi lượt máy A mở thì chạy machine_b cho lượt đó.
 
-    python -X utf8 experiments/practice_loop_b.py --share "\\\\192.168.50.1\\live" [--threads 16]
+    python -X utf8 experiments/practice_loop_b.py --share "\\\\<IP máy A>\\live" [--threads 16]
     python3 -X utf8 experiments/practice_loop_b.py --share /mnt/live
 
 Đọc <share>/loop_cur.txt (máy A ghi "<thư mục> <game_id>"), thấy lượt mới thì chạy
