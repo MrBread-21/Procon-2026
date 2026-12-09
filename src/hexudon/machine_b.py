@@ -398,7 +398,7 @@ def main():
     parser.add_argument("--dest", help="Thư mục cpp của máy A (đường dẫn mạng hoặc ổ chia sẻ)")
     parser.add_argument("--share", help="Thư mục chia sẻ results/live của máy A; thay cho --dest, tự thêm <ID trận>_<mã đội>/cpp")
     parser.add_argument("--env", default=str(ROOT / ".env"))
-    parser.add_argument("--base-url", default="https://hexudon.hairbui76.id.vn")
+    parser.add_argument("--base-url", default=None, help="Mặc định HEXUDON_BASE_URL trong .env")
     parser.add_argument("--bin", default=str(ROOT / "cpp" / "hexudon.exe"))
     parser.add_argument("--pair-bin", default=str(ROOT / "cpp" / "pair_study.exe"))
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 8)

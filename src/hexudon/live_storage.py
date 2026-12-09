@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import time
 
 
@@ -23,7 +24,7 @@ def clear_solver_files(folder, keep=('machine_b.alive',)):
 
 
 def cleanup_run(folder):
-    """Chỉ xóa các tệp do runner tạo (kể cả thư mục cpp của solver), giữ nguyên dữ liệu khác trong thư mục."""
+    """Chỉ xóa các tệp do runner tạo, giữ nguyên dữ liệu khác trong thư mục."""
     folder = Path(folder)
     names = {'checkpoint.json', 'preview_checkpoint.json', 'config.json',
              'server_state.json', 'result.json', 'types.json', 'runner.lock'}
@@ -31,10 +32,15 @@ def cleanup_run(folder):
         if path.is_file() and (path.name in names or
                 re.fullmatch(r'day_\d+_(state\.json|output\.txt)', path.name)):
             path.unlink()
-    clear_solver_files(folder, keep=())
-    cpp = folder / 'cpp'
-    if cpp.is_dir() and not any(cpp.iterdir()):
-        cpp.rmdir()
+    # Thư mục cpp (log solver từng ngày, dùng để phân tích) đổi tên thành cpp_done thay vì xoá: lượt sau cùng ID (Mock)
+    # không còn file trạng thái cũ làm máy B nhảy sai ngày. Đổi tên không được (máy B còn mở file) thì xoá file trong đó.
+    cpp, done = folder / 'cpp', folder / 'cpp_done'
+    if cpp.is_dir():
+        shutil.rmtree(done, ignore_errors=True)
+        try:
+            cpp.rename(done)
+        except OSError:
+            clear_solver_files(folder, keep=())
     if not any(folder.iterdir()):
         folder.rmdir()
 

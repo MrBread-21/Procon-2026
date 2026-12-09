@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -29,13 +30,29 @@ def env_values(env_file):
     return values
 
 
+DEFAULT_BASE_URL = 'https://hexudon.hairbui76.id.vn'
+
+
+def tls_context(values):
+    """Chứng chỉ HTTPS của máy chủ: HEXUDON_CA_FILE trỏ tới file CA máy chủ dùng (vd root.crt của Caddy) thì tin thêm CA đó;
+    HEXUDON_TLS_INSECURE=1 thì bỏ kiểm tra chứng chỉ (chỉ khi BTC xác nhận dùng chứng chỉ tự ký); mặc định kiểm tra như thường."""
+    ca = values.get('HEXUDON_CA_FILE')
+    if values.get('HEXUDON_TLS_INSECURE') == '1':
+        print('Cảnh báo: HEXUDON_TLS_INSECURE=1, không kiểm tra chứng chỉ HTTPS của máy chủ.', flush=True)
+        return ssl._create_unverified_context()
+    return ssl.create_default_context(cafile=ca) if ca else None
+
+
 class LiveAPI:
-    def __init__(self, env_file, base_url='https://hexudon.hairbui76.id.vn', timeout=15):
+    def __init__(self, env_file, base_url=None, timeout=15):
         values = env_values(env_file)
         self.token = os.environ.get('HEXUDON_TOKEN') or values.get('HEXUDON_TOKEN')
         if not self.token:
             raise ValueError('Cần HEXUDON_TOKEN trong .env hoặc biến môi trường.')
+        # máy chủ: --base-url, không có thì HEXUDON_BASE_URL trong .env, không có nữa thì máy chủ Practice/Mock cũ
+        base_url = base_url or values.get('HEXUDON_BASE_URL') or DEFAULT_BASE_URL
         self.base_url, self.timeout = base_url.rstrip('/'), timeout
+        self.context = tls_context(values)
         try:
             payload = self.token.split('.')[1]
             claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
@@ -71,7 +88,7 @@ class LiveAPI:
 
     def open(self, request, timeout=None):
         try:
-            with urlopen(request, timeout=self.timeout if timeout is None else timeout) as response:
+            with urlopen(request, timeout=self.timeout if timeout is None else timeout, context=self.context) as response:
                 return json.load(response)
         except HTTPError as error:
             detail = error.read().decode('utf-8', errors='replace')[:1000]

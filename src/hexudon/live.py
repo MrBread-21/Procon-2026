@@ -1183,7 +1183,7 @@ def main():
     parser.add_argument('--types',nargs='+',type=int,help='Vai trò cụ thể, ưu tiên hơn --roles')
     parser.add_argument('--team',help='Mặc định lấy ID đội từ token')
     parser.add_argument('--env',default=str(ROOT/'.env'))
-    parser.add_argument('--base-url',default='https://hexudon.hairbui76.id.vn')
+    parser.add_argument('--base-url',default=None,help='Mặc định HEXUDON_BASE_URL trong .env')
     parser.add_argument('--run-dir',help='Thư mục mới nếu đã reset trận trên website')
     parser.add_argument('--wait-open',action='store_true',
                         help='Mock/thử lệnh thi: chờ vòng mới mở chọn xe rồi mới vào (bật lệnh lúc nào cũng được)')

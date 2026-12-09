@@ -34,6 +34,7 @@ bash cpp/build.sh
 
 - Tạo file `.env` trong `BTL_TTUD` với dòng `HEXUDON_TOKEN=<token>`. Không commit, không gửi qua nhóm chat. Token hết hạn thì lấy lại (lỗi `API HTTP 401`).
 - Ngày thi: thêm vào `.env` của **cả hai máy** hai dòng `HEXUDON_GAME_ID=<ID trận>` và `HEXUDON_TEAM_ID=<mã đội>`, rồi chạy lệnh thi không cần gõ ID.
+- Máy chủ thi khác máy chủ Practice/Mock: thêm `HEXUDON_BASE_URL=https://procon26.vku.edu` và `HEXUDON_CA_FILE=<đường dẫn đầy đủ tới procon26-ca.crt của BTC>` (máy chủ dùng chứng chỉ tự ký). Kiểm tra: `python -X utf8 play_match.py --inspect --algorithm cpp --mode timed` in ra `Đã đọc cấu hình ...` là được.
 - Mỗi máy tự build, không chép file `.exe` từ máy khác.
 - Cập nhật code: `git pull` rồi `bash cpp/build.sh` lại.
 - Kiểm tra trước khi chạy (chỉ gửi GET, không nộp):
