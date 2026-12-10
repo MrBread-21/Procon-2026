@@ -17,10 +17,7 @@ __pycache__/
 /scratch/
 /experiments/archive/
 /experiments/leaderboard_inspection/
-/output/*
-!/output/docx/
-/output/docx/*
-!/output/docx/bao_cao_hexudon.docx
+/output/
 
 # Phản hồi API, trạng thái từng ngày, replay và bài nộp
 /experiments/api_evidence/*
