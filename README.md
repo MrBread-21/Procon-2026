@@ -2,9 +2,9 @@
 
 *English version below.*
 
-Mã nguồn của nhóm sinh viên Trường Đại học Phenikaa cho bài **HEXUDON** ở Procon Việt Nam 2026 (đề bài: [Đề bài/2026_Procon_Problem VI.pdf](Đề%20bài/2026_Procon_Problem%20VI.pdf)). Dự án bắt đầu từ một bài tập lớn môn học, sau đó phát triển thành hệ thống thi đấu tự động gồm:
+Mã nguồn của team PKA_CR7isGOAT đến từ Đại học Phenikaa cho bài **HEXUDON** ở Procon Việt Nam 2026 (đề bài: [Đề bài/2026_Procon_Problem VI.pdf](<Đề%20bài/2026_Procon_Problem%20VI.pdf>)). Dự án này là lời giải của đội trong giải này.
 
-- **Solver C++** lập lộ trình cho cả đội xe từng ngày. Lõi thuật toán là của đội 62 (xem [THUAT_TOAN.md](THUAT_TOAN.md)). Nhóm bổ sung các chế độ cho trận nhiều đội, giải trước ngày sau, chạy hai máy và build PGO.
+- **Solver C++** lập lộ trình cho cả đội xe từng ngày. Lõi thuật toán là của đội 62 (Hạng 7 vòng chung kết) (xem [THUAT_TOAN.md](THUAT_TOAN.md)). Nhóm bổ sung các chế độ cho trận nhiều đội, giải trước ngày sau, chạy hai máy và build PGO.
 - **Client Python** nối với máy chủ thi: chọn xe, lấy trạng thái từng ngày, gọi solver, nộp bài trước hạn, lưu checkpoint để chạy tiếp khi bị ngắt giữa trận.
 - **Chạy hai máy:** máy B giải cùng ngày bằng seed khác và ghi bài vào thư mục chia sẻ, máy A chọn bài tốt hơn rồi nộp.
 - **Planner và simulator Python** (bản trước khi có solver C++), dùng làm dự phòng và để kiểm tra bài.
@@ -14,9 +14,9 @@ Mã nguồn của nhóm sinh viên Trường Đại học Phenikaa cho bài **HE
 
 Đội không qua vòng 1, xuống vòng vớt cũng bị loại. Trên Practice và Mock hệ thống thường đứng nhóm đầu (xem phần kết quả bên dưới), nên nguyên nhân chính nằm ở vận hành hơn là thuật toán:
 
-- **Lỗi "URL not found" giữa trận.** Máy chủ thi khác máy chủ Practice/Mock: địa chỉ riêng, chỉ vào được qua mạng LAN tại chỗ, dùng chứng chỉ tự ký. Trong lúc đấu, client gặp lỗi không tìm thấy URL. Đội chưa gặp lỗi này lần nào khi luyện tập.
-- **Chạy nhầm `--no-pipeline` ở map easy.** Cờ này tắt việc giải trước ngày sau, nên mỗi ngày bài cuối được nộp sát hạn. Thời gian phản hồi tăng, và nếu mạng trục trặc gần hạn thì ngày đó chỉ còn bài nhanh. Ở map easy các đội mạnh thường bằng nhau về số loại, nên thứ hạng phụ thuộc vào số suất và thời gian phản hồi.
-- **Mất log.** Sau vòng vớt laptop tự khởi động lại, mất hết các dòng in ra màn hình, nên không còn log để tìm nguyên nhân lỗi URL.
+- **Lỗi "URL not found" giữa trận.** Tất nhiên URL thi đấu sẽ khác với URL luyện tập, nhưng tình huống này xảy ra khi đang thi đấu trận 3 vòng 1. Cơ chế của bài giải là chạy 1 lần demo để giữ điểm và chạy lại tối ưu nhất ở lần 2 để lấy điểm tốt nhất. Đội đã gặp "url not found" và đến 51 giây sau (đội có ghi lại log mạng nhưng không muốn đưa ra, mong độc giả thông cảm) mới phát hiện. Đội cũng ghi nhận sai lầm này vì đã không tính đến tình huống này trong việc chuẩn bị cho giải đấu, hệ quả dẫn tới đội bị mất kết quả tốt nhất của 1 ngày trong trận 3 và từ hạng 1 xuống hạng 3 của trận. Đội chưa gặp lỗi này lần nào khi luyện tập.
+- **Chạy nhầm `--no-pipeline` ở map easy.** Cờ này tắt việc giải trước ngày sau, nên mỗi ngày bài cuối được nộp sát hạn. Thời gian phản hồi tăng, và nếu mạng trục trặc gần hạn thì ngày đó chỉ còn bài nhanh. Ở map easy các đội mạnh thường bằng nhau về số loại, nên thứ hạng phụ thuộc vào số suất và thời gian phản hồi. Haha lần đầu thi đấu của author nên trận đầu cũng có phần run, đáng tiếc là đội đã thi tệ ở 2/4 trận trong vòng 1.
+- **Mất log.** Sau vòng vớt laptop tự khởi động lại, mất hết các dòng client in ra màn hình, nên không còn dòng lỗi gốc để tìm nguyên nhân lỗi URL.
 
 ### Lưu ý cho các đội thi sau
 
@@ -49,14 +49,14 @@ Mã nguồn của nhóm sinh viên Trường Đại học Phenikaa cho bài **HE
 
 Practice (trận 28, 26 s mỗi ngày như khi thi, hai máy, trung bình 4-10 lượt mỗi câu):
 
-| Câu | Q1 | Q2 | Q3 | Q4 | Q5 |
-|---|---|---|---|---|---|
+| Câu  | Q1            | Q2        | Q3        | Q4           | Q5        |
+| ----- | ------------- | --------- | --------- | ------------ | --------- |
 | D / Q | 313-314 / 384 | 320 / 531 | 320 / 492 | 319,75 / 408 | 320 / 450 |
 
 Mock 05/12, một máy, có giải trước ngày sau (Q và thời gian phản hồi mỗi trận):
 
-| Câu | Q01 | Q02 | Q03 | Q04 | Q05 | Q06 | Q11 | Q18 |
-|---|---|---|---|---|---|---|---|---|
+| Câu           | Q01        | Q02        | Q03        | Q04        | Q05        | Q06        | Q11        | Q18       |
+| -------------- | ---------- | ---------- | ---------- | ---------- | ---------- | ---------- | ---------- | --------- |
 | Q / phản hồi | 739 / 12 s | 763 / 12 s | 875 / 15 s | 737 / 12 s | 955 / 19 s | 885 / 13 s | 326 / 10 s | 314 / 7 s |
 
 Số đo chi tiết và các hướng đã thử nằm ở [docs/cpp_solver_nhat_ky.md](docs/cpp_solver_nhat_ky.md).
@@ -64,6 +64,7 @@ Số đo chi tiết và các hướng đã thử nằm ở [docs/cpp_solver_nhat
 ## Cài đặt
 
 Cần:
+
 - **Python 3.10+.** Client và planner chỉ dùng thư viện chuẩn. `pytest` để chạy test. Các thư viện trong `experiments/requirements-report.txt` chỉ cần khi xuất lại báo cáo.
 - **g++ hỗ trợ C++17** và **bash**: Windows dùng MinGW-w64 (ví dụ winlibs) cùng Git Bash, Linux và macOS dùng g++ có sẵn.
 
@@ -121,33 +122,33 @@ python -m pytest -q tests/test_live_runner.py tests/test_exact.py tests/test_tou
 
 ## Cấu trúc thư mục
 
-| Đường dẫn | Nội dung |
-|---|---|
-| `play_match.py` | chạy một trận (client thi) |
-| `cpp/` | solver C++ (`hexudon.cpp`), khung cặp ngày ngắn (`pair_study.cpp`), script build và PGO |
-| `src/hexudon/live.py`, `live_api.py`, `live_storage.py` | client thi, gọi API, lưu checkpoint |
-| `src/hexudon/cpp_bridge.py` | gọi solver C++, cờ mặc định khi thi |
-| `src/hexudon/machine_b.py` | máy B |
-| `src/hexudon/tour.py`, `simulator.py`, `model.py`, ... | planner và simulator Python |
-| `thi_dau.py`, `toi_uu_practice.py`, `phan_tich_map.py` | công cụ cũ: thi mọi câu của một trận, tối ưu Practice, phân tích map |
-| `experiments/` | công cụ đo, mô phỏng trận nhiều đội, tập dượt, vòng lặp Practice và Mock, đề dùng để đo |
-| `tests/` | test của planner, simulator và client |
-| `docs/` | tài liệu thiết kế, báo cáo, số đo |
-| `huong_dan_setup/` | hướng dẫn cài đặt và chạy |
-| `Đề bài/` | đề bài, ảnh giao diện và file mẫu của BTC |
+| Đường dẫn                                                 | Nội dung                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `play_match.py`                                             | chạy một trận (client thi)                                                                                |
+| `cpp/`                                                      | solver C++ (`hexudon.cpp`), khung cặp ngày ngắn (`pair_study.cpp`), script build và PGO              |
+| `src/hexudon/live.py`, `live_api.py`, `live_storage.py` | client thi, gọi API, lưu checkpoint                                                                        |
+| `src/hexudon/cpp_bridge.py`                                 | gọi solver C++, cờ mặc định khi thi                                                                     |
+| `src/hexudon/machine_b.py`                                  | máy B                                                                                                       |
+| `src/hexudon/tour.py`, `simulator.py`, `model.py`, ...  | planner và simulator Python                                                                                 |
+| `thi_dau.py`, `toi_uu_practice.py`, `phan_tich_map.py`  | công cụ cũ: thi mọi câu của một trận, tối ưu Practice, phân tích map                             |
+| `experiments/`                                              | công cụ đo, mô phỏng trận nhiều đội, tập dượt, vòng lặp Practice và Mock, đề dùng để đo |
+| `tests/`                                                    | test của planner, simulator và client                                                                      |
+| `docs/`                                                     | tài liệu thiết kế, báo cáo, số đo                                                                    |
+| `huong_dan_setup/`                                          | hướng dẫn cài đặt và chạy                                                                            |
+| `Đề bài/`                                                | đề bài, ảnh giao diện và file mẫu của BTC                                                            |
 
 ## Tài liệu
 
-| Tài liệu | Nội dung |
-|---|---|
-| [THUAT_TOAN.md](THUAT_TOAN.md) | ý tưởng giải thuật của solver C++ |
-| [cpp/README.md](cpp/README.md) | các chế độ của solver, định dạng file, cờ dòng lệnh |
-| [docs/cpp_solver_nhat_ky.md](docs/cpp_solver_nhat_ky.md) | nhật ký số đo, các hướng đã thử |
-| [huong_dan_setup/README.md](huong_dan_setup/README.md) | cài đặt Windows và Linux, chạy một máy và hai máy |
-| [huong_dan_setup/thi_hai_may.md](huong_dan_setup/thi_hai_may.md) | ngày thi: nối mạng, lệnh chạy, tập dượt |
-| [docs/planner_python_cu.md](docs/planner_python_cu.md) | planner Python cũ và công cụ phân tích map |
-| [docs/bao_cao.md](docs/bao_cao.md) | báo cáo môn học |
-| [docs/rules.md](docs/rules.md) | tóm tắt luật |
+| Tài liệu                                                      | Nội dung                                                      |
+| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| [THUAT_TOAN.md](THUAT_TOAN.md)                                   | ý tưởng giải thuật của solver C++                        |
+| [cpp/README.md](cpp/README.md)                                   | các chế độ của solver, định dạng file, cờ dòng lệnh |
+| [docs/cpp_solver_nhat_ky.md](docs/cpp_solver_nhat_ky.md)         | nhật ký số đo, các hướng đã thử                      |
+| [huong_dan_setup/README.md](huong_dan_setup/README.md)           | cài đặt Windows và Linux, chạy một máy và hai máy     |
+| [huong_dan_setup/thi_hai_may.md](huong_dan_setup/thi_hai_may.md) | ngày thi: nối mạng, lệnh chạy, tập dượt                |
+| [docs/planner_python_cu.md](docs/planner_python_cu.md)           | planner Python cũ và công cụ phân tích map               |
+| [docs/bao_cao.md](docs/bao_cao.md)                               | báo cáo môn học                                            |
+| [docs/rules.md](docs/rules.md)                                   | tóm tắt luật                                                |
 
 ## Ghi nguồn
 
@@ -162,11 +163,11 @@ Mã nguồn phát hành theo [giấy phép MIT](LICENSE). Thư mục `Đề bài
 
 ## English
 
-Source code from a team of Phenikaa University students for the **HEXUDON** problem of Procon Vietnam 2026 (problem statement: [Đề bài/2026_Procon_Problem VI.pdf](Đề%20bài/2026_Procon_Problem%20VI.pdf)). It started as a university course project and grew into an automated contest system. Most documentation is in Vietnamese.
+Source code of team PKA_CR7isGOAT from Phenikaa University for the **HEXUDON** problem of Procon Vietnam 2026 (problem statement: [Đề bài/2026_Procon_Problem VI.pdf](<Đề%20bài/2026_Procon_Problem%20VI.pdf>)). This is the team's solution for the contest. Most documentation is in Vietnamese.
 
 ### Components
 
-- **C++ solver** that plans routes for the whole fleet day by day. The core algorithm comes from team 62 (see [THUAT_TOAN.md](THUAT_TOAN.md)). We added modes for multi-team matches, solving the next day ahead of time, a two-machine setup and a PGO build.
+- **C++ solver** that plans routes for the whole fleet day by day. The core algorithm comes from team 62 (7th in the final, see [THUAT_TOAN.md](THUAT_TOAN.md)). We added modes for multi-team matches, solving the next day ahead of time, a two-machine setup and a PGO build.
 - **Python client** for the contest server: picks vehicle roles, fetches the daily state, calls the solver, submits before the deadline, and checkpoints so a match can resume after a crash.
 - **Two-machine mode:** machine B solves the same day with other seeds and writes its plans to a shared folder; machine A submits the better plan.
 - **Python planner and simulator** (the version before the C++ solver), used as a fallback and to validate plans.
@@ -176,9 +177,9 @@ Source code from a team of Phenikaa University students for the **HEXUDON** prob
 
 We did not get through round 1, and we were knocked out again in the repechage. On Practice and Mock the system usually ranked near the top (see the Vietnamese results section), so the main causes were operational rather than algorithmic:
 
-- **"URL not found" errors during matches.** The contest server was not the Practice/Mock server: its own address, reachable only through the venue LAN, with a self-signed certificate. During matches the client hit "URL not found" errors, which we had never seen in practice.
-- **Running `--no-pipeline` on the easy map by mistake.** This flag turns off solving the next day ahead of time, so every day's final plan was submitted near the deadline. Response time went up, and a network problem close to the deadline would leave only the quick plan. On easy maps the strong teams usually tie on brands, so servings and response time decide the ranking.
-- **Lost logs.** After the repechage the laptop restarted on its own and all console output was gone, so there was no log left to trace the URL error.
+- **"URL not found" during match 3 of round 1.** The contest URL is of course different from the practice one, but this error came up in the middle of match 3. Each day the client submits a quick plan first to secure a score, then resubmits its best plan. The client hit "URL not found" and we only noticed 51 seconds later (we kept a network log but prefer not to publish it). We own this mistake: we had not prepared for this case. As a result we lost the best plan of one day in match 3 and dropped from 1st to 3rd in that match. We had never seen this error in practice.
+- **Running `--no-pipeline` on the easy map by mistake.** This flag turns off solving the next day ahead of time, so every day's final plan was submitted near the deadline. Response time went up, and a network problem close to the deadline would leave only the quick plan. On easy maps the strong teams usually tie on brands, so servings and response time decide the ranking. It was the author's first contest and the nerves showed in the first match; sadly the team did badly in 2 of the 4 matches of round 1.
+- **Lost logs.** After the repechage the laptop restarted on its own and all of the client's console output was gone, so the original error message needed to trace the URL error was lost.
 
 ### Advice for future contestants
 
@@ -235,15 +236,15 @@ If the client stops mid-match, run the same command again and it resumes from it
 
 ### Repository layout
 
-| Path | Contents |
-|---|---|
-| `play_match.py` | runs one match (contest client) |
-| `cpp/` | C++ solver, short-day pair planner, build and PGO scripts |
-| `src/hexudon/` | client, API wrapper, machine B, Python planner and simulator |
-| `experiments/` | benchmarks, multi-team simulation, rehearsal tools, Practice and Mock loops, benchmark maps |
-| `tests/` | tests for the planner, simulator and client |
-| `docs/`, `huong_dan_setup/` | design notes, reports, measurements, setup guides |
-| `Đề bài/` | problem statement, screenshots and sample files from the organizers |
+| Path                            | Contents                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| `play_match.py`               | runs one match (contest client)                                                             |
+| `cpp/`                        | C++ solver, short-day pair planner, build and PGO scripts                                   |
+| `src/hexudon/`                | client, API wrapper, machine B, Python planner and simulator                                |
+| `experiments/`                | benchmarks, multi-team simulation, rehearsal tools, Practice and Mock loops, benchmark maps |
+| `tests/`                      | tests for the planner, simulator and client                                                 |
+| `docs/`, `huong_dan_setup/` | design notes, reports, measurements, setup guides                                           |
+| `Đề bài/`                  | problem statement, screenshots and sample files from the organizers                         |
 
 ### Credits
 
